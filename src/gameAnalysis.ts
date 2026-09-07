@@ -1046,6 +1046,9 @@ export async function runFullAnalysis(
       } finally {
         lc0Unlisten();
       }
+      // If the Lc0 pass ended because the user cancelled, stop the
+      // pipeline here instead of rolling on into the LLM phase.
+      throwIfCancelled();
     }
   }
 

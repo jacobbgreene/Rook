@@ -872,6 +872,9 @@ async fn explain_critical_moment(
     llm_prompt(COACH_SYSTEM_PROMPT, &prompt, &state).await
 }
 
+// Tauri commands take one param per JS argument — can't bundle into a
+// struct without changing the webview call site.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn generate_thematic_summary(
     moments: Vec<CriticalMomentData>,
@@ -1202,7 +1205,19 @@ async fn run_lc0_pass(
         (lp, wp)
     };
 
-    lc0_engine::run_lc0_pass(positions, nodes, &lc0_path, &weights_path, app).await
+    // Hand the shared cancel flag to the Lc0 pass so `cancel_analysis`
+    // kills the GPU process instead of letting the pass run to completion.
+    // (The flag was cleared at the start of the Stockfish pass, which
+    // always runs first in the pipeline.)
+    lc0_engine::run_lc0_pass(
+        positions,
+        nodes,
+        &lc0_path,
+        &weights_path,
+        app,
+        state.analysis_cancel.clone(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1232,6 +1247,7 @@ async fn run_lc0_policy_probe(
         &weights_path,
         app,
         top_n.unwrap_or(3),
+        state.analysis_cancel.clone(),
     )
     .await
 }

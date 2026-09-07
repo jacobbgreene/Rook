@@ -21,6 +21,8 @@ use crate::engine::{extract_i32, extract_pv};
 use crate::live_engine::uci_pv_to_san;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -535,6 +537,23 @@ impl Lc0Session {
         let _ = self.child.wait().await;
         let _ = (&mut self.stderr_task).await;
     }
+
+    /// Cancellation path: try to stop any running search, then kill the
+    /// process outright — never leave a GPU process grinding after the
+    /// user has cancelled the report.
+    async fn abort(mut self) {
+        let _ = self.send("stop").await;
+        let _ = self.child.kill().await;
+        let _ = (&mut self.stderr_task).await;
+    }
+}
+
+/// Resolves once the cancel flag is set (polled — the flag is a plain
+/// AtomicBool shared with the `cancel_analysis` command).
+async fn wait_for_cancel(cancel: Arc<AtomicBool>) {
+    while !cancel.load(Ordering::Relaxed) {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -554,6 +573,7 @@ pub async fn run_lc0_pass(
     lc0_path: &str,
     weights_path: &str,
     app: AppHandle,
+    cancel: Arc<AtomicBool>,
 ) -> Result<Vec<Lc0Eval>, String> {
     if positions.is_empty() {
         return Ok(Vec::new());
@@ -583,20 +603,29 @@ pub async fn run_lc0_pass(
     let mut results = Vec::with_capacity(total);
 
     for (i, fen) in positions.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            session.abort().await;
+            return Err("Analysis cancelled".to_string());
+        }
         eprintln!("[lc0] Position {}/{}: {}", i + 1, total, &fen[..fen.len().min(60)]);
 
         // Fixed-node search with a movetime ceiling as a safety net.
         // On GPU, 75k nodes finishes in <1s and movetime never fires.
         // On CPU-only backends (eigen), movetime prevents multi-minute
         // hangs — the engine stops at whichever limit is reached first.
-        let lines = session
-            .search(
-                fen,
-                &format!("go nodes {} movetime {}", nodes, MOVETIME_CEILING_MS),
-                60,
-            )
-            .await
-            .map_err(|e| format!("{} (position {}/{})", e, i + 1, total))?;
+        // Raced against the cancel flag so a cancelled report kills the
+        // GPU process instead of letting it finish the whole pass.
+        let go_cmd = format!("go nodes {} movetime {}", nodes, MOVETIME_CEILING_MS);
+        let search = session.search(fen, &go_cmd, 60);
+        let lines = tokio::select! {
+            res = search => {
+                res.map_err(|e| format!("{} (position {}/{})", e, i + 1, total))?
+            }
+            _ = wait_for_cancel(cancel.clone()) => {
+                session.abort().await;
+                return Err("Analysis cancelled".to_string());
+            }
+        };
 
         // Accumulate the deepest info line's data
         let mut best_wdl: Option<[u32; 3]> = None;
@@ -667,6 +696,7 @@ pub async fn run_lc0_policy_probe(
     weights_path: &str,
     app: AppHandle,
     top_n: usize,
+    cancel: Arc<AtomicBool>,
 ) -> Result<Vec<Vec<Lc0PolicyMove>>, String> {
     if positions.is_empty() {
         return Ok(Vec::new());
@@ -696,10 +726,21 @@ pub async fn run_lc0_policy_probe(
     let mut results: Vec<Vec<Lc0PolicyMove>> = Vec::with_capacity(total);
 
     for (i, fen) in positions.iter().enumerate() {
-        let lines = session
-            .search(fen, &format!("go nodes {}", nodes), 60)
-            .await
-            .map_err(|e| format!("{} (policy probe {}/{})", e, i + 1, total))?;
+        if cancel.load(Ordering::Relaxed) {
+            session.abort().await;
+            return Err("Analysis cancelled".to_string());
+        }
+        let go_cmd = format!("go nodes {}", nodes);
+        let search = session.search(fen, &go_cmd, 60);
+        let lines = tokio::select! {
+            res = search => {
+                res.map_err(|e| format!("{} (policy probe {}/{})", e, i + 1, total))?
+            }
+            _ = wait_for_cancel(cancel.clone()) => {
+                session.abort().await;
+                return Err("Analysis cancelled".to_string());
+            }
+        };
 
         // Keep the latest policy value per move (stats are emitted once
         // at the end of the search, but be tolerant of repeats).

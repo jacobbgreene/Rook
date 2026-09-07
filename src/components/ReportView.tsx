@@ -379,18 +379,25 @@ export function ReportView(props: ReportViewProps) {
   // never captures a stale move list.
   const sanMovesRef = useRef<string[]>([]);
   sanMovesRef.current = mainLineSanMoves || gameSanList;
+  // SAN comparison is suffix-tolerant: the coach text may write "Qxb4"
+  // where the game score has "Qxb4+" (or vice versa), and "0-0" vs "O-O".
+  // Both sides are normalized before comparing so those still navigate.
+  const normSan = (s: string) => s.replace(/[+#?!]+$/, "").replace(/0/g, "O");
   // A SAN resolves to a moment if it's the best move, the bait, or appears
   // anywhere in the moment's best line or trap refutation.
-  const findMomentForSan = (san: string) =>
-    report?.criticalMoments.find(
+  const findMomentForSan = (san: string) => {
+    const target = normSan(san);
+    return report?.criticalMoments.find(
       (m) =>
-        m.bestMoveSan === san ||
-        m.baitMoveSan === san ||
-        m.bestLine?.includes(san) ||
-        m.refutationLine?.includes(san),
+        (m.bestMoveSan && normSan(m.bestMoveSan) === target) ||
+        (m.baitMoveSan && normSan(m.baitMoveSan) === target) ||
+        m.bestLine?.some((s) => normSan(s) === target) ||
+        m.refutationLine?.some((s) => normSan(s) === target),
     );
+  };
   const navigateToSan = (san: string) => {
-    const idx = sanMovesRef.current.findIndex((s) => s === san);
+    const target = normSan(san);
+    const idx = sanMovesRef.current.findIndex((s) => normSan(s) === target);
     if (idx >= 0) {
       navigateRef.current(idx + 1);
       return;
@@ -400,7 +407,7 @@ export function ReportView(props: ReportViewProps) {
       // If the SAN is a move inside the moment's best line, play the line
       // out to that move on the board — much clearer than just landing on
       // the starting position of the line.
-      const lineIdx = moment.bestLine?.indexOf(san) ?? -1;
+      const lineIdx = moment.bestLine?.findIndex((s) => normSan(s) === target) ?? -1;
       if (lineIdx >= 0) {
         playBestLineRef.current(moment.fen, moment.bestLine, lineIdx);
         return;
@@ -409,8 +416,13 @@ export function ReportView(props: ReportViewProps) {
       if (fi >= 0) navigateRef.current(fi);
     }
   };
-  const canNavigateSan = (san: string) =>
-    sanMovesRef.current.includes(san) || !!findMomentForSan(san);
+  const canNavigateSan = (san: string) => {
+    const target = normSan(san);
+    return (
+      sanMovesRef.current.some((s) => normSan(s) === target) ||
+      !!findMomentForSan(san)
+    );
+  };
 
   // Moment toasts: during the LLM phase the progress event carries the FEN
   // of the moment currently being explained — the toast for that moment

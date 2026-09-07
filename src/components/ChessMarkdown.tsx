@@ -6,8 +6,11 @@ import ReactMarkdown from "react-markdown";
 // Castles, piece moves, pawn moves/captures, promotion, check/mate suffix.
 // Annotation suffixes (!, ?, !? …) are captured separately so the chip can
 // display them while lookup uses the bare SAN.
+// NOTE: the tail is a lookahead, not \b — \b after "+" / "#" (non-word chars)
+// fails when the next char is a space/punct, which backtracked the regex into
+// matching the bare move and dropping the check suffix from the chip.
 const SAN_RE =
-  /\b(O-O-O|O-O|0-0-0|0-0|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?|[a-h]x?[a-h][1-8](?:=[QRBN])?)([+#]?)([!?]{1,2})?\b/g;
+  /\b(O-O-O|O-O|0-0-0|0-0|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)([+#]?)([!?]{1,2})?(?![\w+#?!])/g;
 
 // Eval figures like "1.41" / "-2.98" (a decimal point is what
 // distinguishes them from move numbers like "12.").
@@ -107,13 +110,24 @@ function chipify(
 }
 
 export function ChessMarkdown({ children, onMoveClick, canNavigate }: ChessMarkdownProps) {
-  const wrap = (Tag: "p" | "li") =>
+  const wrap = (Tag: "p" | "li" | "h1" | "h2" | "h3" | "h4") =>
     function MdNode(props: { children?: ReactNode }) {
       return <Tag>{chipify(props.children, onMoveClick, canNavigate, Tag)}</Tag>;
     };
 
   return (
-    <ReactMarkdown components={{ p: wrap("p"), li: wrap("li") }}>
+    <ReactMarkdown
+      components={{
+        p: wrap("p"),
+        li: wrap("li"),
+        // Headings too — the coach summary sometimes references moves in
+        // section titles, and unwrapped elements never get chips.
+        h1: wrap("h1"),
+        h2: wrap("h2"),
+        h3: wrap("h3"),
+        h4: wrap("h4"),
+      }}
+    >
       {children}
     </ReactMarkdown>
   );
