@@ -210,7 +210,6 @@ interface ReportViewProps {
   onExitToGame: () => void;
   onCloseReport: () => void;
   onRegenerate: () => void;
-  onOpenLibrary: () => void;
   onCancelAnalysis: () => void;
   // Report data
   isLoading: boolean;
@@ -263,7 +262,6 @@ export function ReportView(props: ReportViewProps) {
     onExitToGame,
     onCloseReport,
     onRegenerate,
-    onOpenLibrary,
     onCancelAnalysis,
     isLoading,
     useLc0,
@@ -658,64 +656,61 @@ export function ReportView(props: ReportViewProps) {
   ]);
 
   return (
-    <div className="report-view">
-      <PopIn className="report-header">
-        <button className="action-button" onClick={onExitToGame}>
-          ← Back to game
-        </button>
-        <div className="report-header-title" title={title}>
-          {whitePlayer || blackPlayer ? (
-            <>
-              <span
-                className={
-                  perspective === "white" ? "report-player-you" : undefined
-                }
-              >
-                {whitePlayer ?? "White"}
-              </span>
-              <span className="report-player-dash"> – </span>
-              <span
-                className={
-                  perspective === "black" ? "report-player-you" : undefined
-                }
-              >
-                {blackPlayer ?? "Black"}
-              </span>
-            </>
-          ) : (
-            title
-          )}
-        </div>
-        <span className={`perspective-badge perspective-${perspective}`}>
-          {perspective}
-        </span>
-        {result && result !== "unknown" && (
-          <span className={`result-badge result-${result}`}>
-            {result === "win" ? "W" : result === "loss" ? "L" : "D"}
+    <>
+      <section className="blade-stage is-report-mode">
+        <PopIn className="report-stage-bar">
+          <button className="blade-step-btn" onClick={onExitToGame}>
+            ← GAME
+          </button>
+          <div className="report-header-title" title={title}>
+            {whitePlayer || blackPlayer ? (
+              <>
+                <span
+                  className={
+                    perspective === "white" ? "report-player-you" : undefined
+                  }
+                >
+                  {whitePlayer ?? "White"}
+                </span>
+                <span className="report-player-dash"> – </span>
+                <span
+                  className={
+                    perspective === "black" ? "report-player-you" : undefined
+                  }
+                >
+                  {blackPlayer ?? "Black"}
+                </span>
+              </>
+            ) : (
+              title
+            )}
+          </div>
+          <span className={`perspective-badge perspective-${perspective}`}>
+            {perspective}
           </span>
-        )}
-        <button
-          className="action-button"
-          onClick={onRegenerate}
-          disabled={isLoading}
-          title="Re-run analysis with current settings"
-        >
-          ↻ Regenerate
-        </button>
-        <button className="action-button" onClick={onOpenLibrary}>
-          Saved Reports
-        </button>
-        <button
-          className="header-icon-btn"
-          onClick={onCloseReport}
-          title="Close report"
-          aria-label="Close report"
-        >
-          ✕
-        </button>
-      </PopIn>
+          {result && result !== "unknown" && (
+            <span className={`result-badge result-${result}`}>
+              {result === "win" ? "W" : result === "loss" ? "L" : "D"}
+            </span>
+          )}
+          <button
+            className="blade-slash-btn"
+            onClick={onRegenerate}
+            disabled={isLoading}
+            title="Re-run analysis with current settings"
+          >
+            / REGEN
+          </button>
+          <button
+            className="api-key-modal-close"
+            onClick={onCloseReport}
+            title="Close report"
+            aria-label="Close report"
+          >
+            ✕
+          </button>
+        </PopIn>
 
-      <div className="report-body">
         <div className="board-toast-wrap">
           {activeToast && (
             <div key={activeToast.fen} className="moment-toast">
@@ -772,102 +767,107 @@ export function ReportView(props: ReportViewProps) {
             )}
           </BoardSection>
         </div>
+      </section>
 
-        <div className="report-side">
-          {isLoading && analysisProgress ? (
-            <AnalysisProgressCard
-              progress={analysisProgress}
-              useLc0={useLc0}
-              classifiedMoments={classifiedMoments}
-              onCancel={onCancelAnalysis}
-            />
-          ) : report ? (
-            <>
-              <div className="moment-summary-bar">
-                <div className="moment-filter-pills">
+      <aside className="blade-dock">
+        <div className="blade-section-divider">
+          <span>{isLoading ? "// REPORT PIPELINE" : "// CRITICAL MOMENTS"}</span>
+          <div className="blade-divider-line" />
+        </div>
+
+        {isLoading && analysisProgress ? (
+          <AnalysisProgressCard
+            progress={analysisProgress}
+            useLc0={useLc0}
+            classifiedMoments={classifiedMoments}
+            onCancel={onCancelAnalysis}
+          />
+        ) : report ? (
+          <>
+            <div className="moment-summary-bar">
+              <div className="moment-filter-pills">
+                <button
+                  className={`moment-filter-pill${categoryFilter === null ? " is-active" : ""}`}
+                  onClick={() => setCategoryFilter(null)}
+                >
+                  <span>All</span>
+                  <span className="moment-filter-count">
+                    {visibleMoments.length}
+                  </span>
+                </button>
+                {categoryCounts.map(({ category, count }) => (
                   <button
-                    className={`moment-filter-pill${categoryFilter === null ? " is-active" : ""}`}
-                    onClick={() => setCategoryFilter(null)}
+                    key={category}
+                    className={`moment-filter-pill${categoryFilter === category ? " is-active" : ""}`}
+                    onClick={() =>
+                      setCategoryFilter((prev) =>
+                        prev === category ? null : category,
+                      )
+                    }
                   >
-                    <span>All</span>
-                    <span className="moment-filter-count">
-                      {visibleMoments.length}
+                    <span>{categoryLabel(category)}</span>
+                    <span className="moment-filter-count">{count}</span>
+                  </button>
+                ))}
+              </div>
+
+              {navigableMomentPlies.length > 0 && (
+                <div className="moment-nav-btns">
+                  <button
+                    className="moment-nav-btn"
+                    onClick={() => jumpToMoment("prev")}
+                    title="Previous critical moment"
+                  >
+                    ◀
+                  </button>
+                  <button
+                    className="moment-nav-btn"
+                    onClick={() => jumpToMoment("next")}
+                    title="Next critical moment"
+                  >
+                    ▶
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="report-scroll-pane">
+              {report.thematicSummary && (
+                <div className="report-summary-card">
+                  <button
+                    className={`summary-pane-toggle${summaryCollapsed ? " is-collapsed" : ""}`}
+                    onClick={() => setSummaryCollapsed((c) => !c)}
+                    aria-expanded={!summaryCollapsed}
+                  >
+                    <span>// Coach Summary</span>
+                    <span
+                      className={`summary-chevron${summaryCollapsed ? " is-collapsed" : ""}`}
+                    >
+                      <ChevronDownIcon />
                     </span>
                   </button>
-                  {categoryCounts.map(({ category, count }) => (
-                    <button
-                      key={category}
-                      className={`moment-filter-pill${categoryFilter === category ? " is-active" : ""}`}
-                      onClick={() =>
-                        setCategoryFilter((prev) =>
-                          prev === category ? null : category,
-                        )
-                      }
+                  {!summaryCollapsed && (
+                    <ChessMarkdown
+                      onMoveClick={navigateToSan}
+                      canNavigate={canNavigateSan}
                     >
-                      <span>{categoryLabel(category)}</span>
-                      <span className="moment-filter-count">{count}</span>
-                    </button>
-                  ))}
+                      {stripLatex(report.thematicSummary)}
+                    </ChessMarkdown>
+                  )}
                 </div>
+              )}
 
-                {navigableMomentPlies.length > 0 && (
-                  <div className="moment-nav-btns">
-                    <button
-                      className="moment-nav-btn"
-                      onClick={() => jumpToMoment("prev")}
-                      title="Previous critical moment"
-                    >
-                      ◀ Prev
-                    </button>
-                    <button
-                      className="moment-nav-btn"
-                      onClick={() => jumpToMoment("next")}
-                      title="Next critical moment"
-                    >
-                      Next ▶
-                    </button>
-                  </div>
-                )}
-              </div>
+              {movesContent}
 
-              <div className="report-scroll-pane">
-                {report.thematicSummary && (
-                  <div className="report-summary-card">
-                    <button
-                      className={`summary-pane-toggle${summaryCollapsed ? " is-collapsed" : ""}`}
-                      onClick={() => setSummaryCollapsed((c) => !c)}
-                      aria-expanded={!summaryCollapsed}
-                    >
-                      <span>Coach Summary</span>
-                      <span
-                        className={`summary-chevron${summaryCollapsed ? " is-collapsed" : ""}`}
-                      >
-                        <ChevronDownIcon />
-                      </span>
-                    </button>
-                    {!summaryCollapsed && (
-                      <ChessMarkdown
-                        onMoveClick={navigateToSan}
-                        canNavigate={canNavigateSan}
-                      >
-                        {stripLatex(report.thematicSummary)}
-                      </ChessMarkdown>
-                    )}
-                  </div>
-                )}
-
-                {movesContent}
-
-                {visibleMoments.length === 0 && (
-                  <div className="report-empty-note">
-                    No critical moments detected for your play — solid game!
-                  </div>
-                )}
-              </div>
-            </>
-          ) : null}
-        </div>
-      </div>
-    </div>
+              {visibleMoments.length === 0 && (
+                <div className="report-empty-note">
+                  No critical moments detected for your play — solid game!
+                </div>
+              )}
+            </div>
+          </>
+        ) : null}
+      </aside>
+    </>
   );
 }

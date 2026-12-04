@@ -61,7 +61,7 @@ export function EvalBar({
       const sign = perspectiveEval > 0 ? "+" : "";
       label = `${sign}${perspectiveEval.toFixed(2)}`;
     }
-    labelColor = percent > 55 ? "#333" : percent < 45 ? "#eee" : "#fff";
+    labelColor = percent > 55 ? "#06070a" : "#f1f2f6";
   }
 
   return (
@@ -76,6 +76,7 @@ export function EvalBar({
           transformOrigin: boardOrientation === "white" ? "bottom" : "top",
         }}
       />
+      <div className="eval-bar-v-midline" aria-hidden="true" />
       <div className="eval-bar-v-label" style={{ color: labelColor }}>
         {label}
       </div>

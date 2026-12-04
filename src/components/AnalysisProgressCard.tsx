@@ -142,15 +142,19 @@ export function AnalysisProgressCard({
         })}
       </div>
 
-      <AgentThinkingIndicator
-        action={currentMeta.action}
-        palette="prism-chrome"
-        variant="card"
-        className="rook-thinking-card"
-        label={currentMeta.label}
-        detail={detail}
-        elapsedSeconds={elapsedSeconds}
-      />
+      <div className="blade-focal-frame">
+        <div className="blade-focal-inner">
+          <AgentThinkingIndicator
+            action={currentMeta.action}
+            palette="prism-chrome"
+            variant="inline"
+            className="blade-thinking"
+            label={currentMeta.label}
+            detail={detail}
+            elapsedSeconds={elapsedSeconds}
+          />
+        </div>
+      </div>
 
       {lc0CpuFallback && (
         <div className="lc0-cpu-warning">

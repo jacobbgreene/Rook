@@ -29,7 +29,7 @@ import {
 import { useLiveEngine, type EngineThought } from "./useLiveEngine";
 import { SetupWizard } from "./SetupWizard";
 import { LibraryIcon, ReportIcon } from "./icons";
-import { AppHeader } from "./components/AppHeader";
+import { AppSpine } from "./components/AppSpine";
 import { BoardSection } from "./components/BoardSection";
 import { ExplorerPane } from "./components/ExplorerPane";
 import { CoachPane, type CoachMessage } from "./components/CoachPane";
@@ -1299,43 +1299,70 @@ function App() {
           ? buildPgn(gameSanList.slice(0, 6), gameHistory[0])
           : "Game report");
 
+  // Stage telemetry readout (White-POV eval badge + windowed ply scrubber)
+  const stageEval = (() => {
+    if (isCheckmate) {
+      return {
+        label: sideToMove === "b" ? "1-0 #" : "0-1 #",
+        isNegative: sideToMove === "w",
+      };
+    }
+    if (evaluation && currentMoveIndex > 0) {
+      if (evaluation.startsWith("M")) {
+        const mateNum = parseInt(evaluation.slice(1), 10);
+        const whiteMate = sideToMove === "b" ? -mateNum : mateNum;
+        return {
+          label: whiteMate >= 0 ? `+M${Math.abs(whiteMate)}` : `-M${Math.abs(whiteMate)}`,
+          isNegative: whiteMate < 0,
+        };
+      }
+      const raw = parseFloat(evaluation);
+      if (!Number.isNaN(raw)) {
+        const whitePawns = sideToMove === "b" ? -raw : raw;
+        return {
+          label: `${whitePawns >= 0 ? "+" : ""}${whitePawns.toFixed(2)}`,
+          isNegative: whitePawns < -0.05,
+        };
+      }
+    }
+    return { label: "EVEN", isNegative: false };
+  })();
+
+  const MAX_SCRUB_SEGMENTS = 18;
+  const scrubStart = Math.max(
+    0,
+    Math.min(
+      currentMoveIndex - Math.floor(MAX_SCRUB_SEGMENTS / 2),
+      gameHistory.length - MAX_SCRUB_SEGMENTS,
+    ),
+  );
+  const scrubEnd = Math.min(gameHistory.length, scrubStart + MAX_SCRUB_SEGMENTS);
+  const scrubIndices: number[] = [];
+  for (let i = scrubStart; i < scrubEnd; i++) scrubIndices.push(i);
+
   return (
-    <main className="app-shell">
-      <AppHeader
+    <main className="blade-shell">
+      <AppSpine
+        activeTab={activeTab}
+        hasReport={Boolean(postGameReport)}
+        canGenerateReport={gameHistory.length > 1 && !isPostGameLoading}
         engineStatus={engineStatus}
         isEnginePaused={isPaused}
         currentDepth={currentDepth}
+        onSelectTab={(tab) => {
+          setActiveTabTracked(tab);
+          if (tab === "report" && gameHistory.length > 0) {
+            handlePositionChange(gameHistory[currentMoveIndex]);
+          }
+        }}
+        onOpenReportAction={() => {
+          setReportPerspective(boardOrientation);
+          setShowReportSetup(true);
+        }}
         onOpenLibrary={openSavedReportsModal}
         onOpenHelp={() => setShowHelpModal(true)}
         onOpenSettings={() => setShowSettingsModal(true)}
       />
-
-      {engineStatus === "error" && !engineBannerDismissed && (
-        <div className="engine-alert-banner" role="alert">
-          <div className="engine-alert-copy">
-            <strong>Stockfish engine unavailable</strong>
-            <span>
-              {engineError ??
-                "Install Stockfish and ensure it is on PATH or set STOCKFISH_PATH."}
-            </span>
-          </div>
-          <div className="engine-alert-actions">
-            <button
-              className="action-button sri-btn"
-              onClick={restartEngine}
-            >
-              Retry
-            </button>
-            <button
-              className="header-icon-btn"
-              onClick={() => setEngineBannerDismissed(true)}
-              aria-label="Dismiss Stockfish warning"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
 
       {reportMode ? (
         <ReportView
@@ -1377,7 +1404,6 @@ function App() {
           onCloseReport={closeReport}
           onRegenerate={() => requestPostGameReport()}
           onCancelAnalysis={cancelReportGeneration}
-          onOpenLibrary={openSavedReportsModal}
           isLoading={isPostGameLoading}
           useLc0={useLc0}
           analysisProgress={analysisProgress}
@@ -1395,41 +1421,173 @@ function App() {
           onBackToMainLine={backToMainLine}
         />
       ) : (
-        <div className="play-layout">
-          <BoardSection
-            fen={currentFen}
-            boardOrientation={boardOrientation}
-            arrows={
-              currentMoveIndex === 0 ? EMPTY_ARROWS : stableBestMoveArrows
-            }
-            squareStyles={squareStyles}
-            onPieceDrop={stableOnDrop}
-            onSquareClick={stableOnSquareClick}
-            pendingPromotion={pendingPromotion}
-            onSelectPromotion={handleSelectPromotion}
-            onCancelPromotion={() => setPendingPromotion(null)}
-            statusBadge={statusBadge}
-            evaluation={evaluation}
-            sideToMove={sideToMove}
-            isCheckmate={isCheckmate}
-            hasGame={currentMoveIndex > 0}
-            canNavigateBack={currentMoveIndex > 0}
-            canNavigateForward={currentMoveIndex < gameHistory.length - 1}
-            onStart={moveToStart}
-            onBack={moveBack}
-            onForward={moveForward}
-            onEnd={moveToEnd}
-            onFlip={flipBoard}
-            onImport={() => setShowImportModal(true)}
-            onReset={resetBoard}
-            onCopyFen={handleCopyFen}
-            onCopyPgn={handleCopyPgn}
-            hasMoves={gameSanList.length > 0}
-          />
+        <>
+          <section className="blade-stage">
+            {engineStatus === "error" && !engineBannerDismissed && (
+              <div className="engine-alert-banner" role="alert">
+                <div className="engine-alert-copy">
+                  <strong>Stockfish engine unavailable</strong>
+                  <span>
+                    {engineError ??
+                      "Install Stockfish and ensure it is on PATH or set STOCKFISH_PATH."}
+                  </span>
+                </div>
+                <div className="engine-alert-actions">
+                  <button
+                    className="action-button sri-btn"
+                    onClick={restartEngine}
+                  >
+                    Retry
+                  </button>
+                  <button
+                    className="api-key-modal-close"
+                    onClick={() => setEngineBannerDismissed(true)}
+                    aria-label="Dismiss Stockfish warning"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            )}
 
-          <div className="side-col">
-            <div className="report-entry">
-              <div className="report-entry-row">
+            <div className="stage-telemetry">
+              <div className="telemetry-left">
+                <span
+                  className={`eval-blade-pill${stageEval.isNegative ? " is-negative" : ""}`}
+                >
+                  {stageEval.label}
+                </span>
+                <span className="telemetry-caption">
+                  <strong>{sideToMove === "w" ? "WHITE" : "BLACK"}</strong> TO MOVE
+                  {currentMoveIndex > 0 && gameSanList[currentMoveIndex - 1] ? (
+                    <>
+                      {" · "}
+                      <span className="telemetry-san">
+                        {gameSanList[currentMoveIndex - 1]}
+                      </span>
+                    </>
+                  ) : null}
+                </span>
+              </div>
+
+              <div className="ply-scrubber" aria-label="Move timeline">
+                {gameHistory.length > 1 ? (
+                  scrubIndices.map((idx) => (
+                    <button
+                      key={idx}
+                      className={`ply-seg${idx === currentMoveIndex ? " is-active" : ""}`}
+                      onClick={() => navigateToMove(idx)}
+                      title={
+                        idx === 0
+                          ? "Starting position"
+                          : `Ply ${idx}: ${gameSanList[idx - 1] ?? ""}`
+                      }
+                      aria-label={
+                        idx === 0
+                          ? "Jump to starting position"
+                          : `Jump to ply ${idx}`
+                      }
+                    />
+                  ))
+                ) : (
+                  <span className="telemetry-caption">PLY 00 // START</span>
+                )}
+              </div>
+            </div>
+
+            <BoardSection
+              fen={currentFen}
+              boardOrientation={boardOrientation}
+              arrows={
+                currentMoveIndex === 0 ? EMPTY_ARROWS : stableBestMoveArrows
+              }
+              squareStyles={squareStyles}
+              onPieceDrop={stableOnDrop}
+              onSquareClick={stableOnSquareClick}
+              pendingPromotion={pendingPromotion}
+              onSelectPromotion={handleSelectPromotion}
+              onCancelPromotion={() => setPendingPromotion(null)}
+              statusBadge={statusBadge}
+              evaluation={evaluation}
+              sideToMove={sideToMove}
+              isCheckmate={isCheckmate}
+              hasGame={currentMoveIndex > 0}
+              canNavigateBack={currentMoveIndex > 0}
+              canNavigateForward={currentMoveIndex < gameHistory.length - 1}
+              onStart={moveToStart}
+              onBack={moveBack}
+              onForward={moveForward}
+              onEnd={moveToEnd}
+              onFlip={flipBoard}
+              onImport={() => setShowImportModal(true)}
+              onReset={resetBoard}
+              onCopyFen={handleCopyFen}
+              onCopyPgn={handleCopyPgn}
+              hasMoves={gameSanList.length > 0}
+            />
+          </section>
+
+          <aside className="blade-dock">
+            <div className="dock-main">
+              {activeTab === "strategize" ? (
+                <CoachPane
+                  messages={coachMessages}
+                  isLoading={isCoachLoading}
+                  canAsk={Boolean(evaluation) || displayThoughts.length > 0}
+                  apiKeyStatus={apiKeyStatus}
+                  onAskCoach={askCoach}
+                  onClearThread={() => setCoachMessages([])}
+                  onMoveClick={handleCoachMoveClick}
+                  canNavigateMove={canNavigateCoachMove}
+                  onOpenSettings={() => setShowSettingsModal(true)}
+                />
+              ) : (
+                <ExplorerPane
+                  sideToMove={sideToMove}
+                  displayThoughts={displayThoughts}
+                  currentDepth={currentDepth}
+                  engineStatus={engineStatus}
+                  engineError={engineError}
+                  isPaused={isPaused}
+                  showArrows={showArrows}
+                  isGameOver={isGameOver}
+                  onTogglePause={togglePause}
+                  onToggleArrows={() => setShowArrows((v) => !v)}
+                  onPlayLineToMove={playLineToMove}
+                  onRetryEngine={restartEngine}
+                />
+              )}
+            </div>
+
+            <div className="dock-footer">
+              <div className="blade-section-divider">
+                <span>
+                  // MOVE TAPE · {gameSanList.length}{" "}
+                  {gameSanList.length === 1 ? "PLY" : "PLIES"}
+                </span>
+                <div className="blade-divider-line" />
+              </div>
+
+              <MovesPanel
+                fens={gameHistory}
+                sans={gameSanList}
+                currentIndex={currentMoveIndex}
+                onNavigate={navigateToMove}
+              />
+
+              {savedReportMeta && (
+                <div className="saved-report-notice">
+                  <span>Saved report detected</span>
+                  <button
+                    className="action-button sri-btn"
+                    onClick={() => loadSavedReport(savedReportMeta.id)}
+                  >
+                    Load
+                  </button>
+                </div>
+              )}
+
+              <div className="dock-cta-row">
                 {postGameReport ? (
                   <button
                     className="action-button action-button-primary"
@@ -1461,83 +1619,12 @@ function App() {
                   className="action-button"
                   onClick={openSavedReportsModal}
                 >
-                  <LibraryIcon /> Saved Reports
+                  <LibraryIcon /> Saved
                 </button>
-              </div>
-
-              {savedReportMeta && (
-                <div className="saved-report-notice">
-                  <span>Saved report available for this game</span>
-                  <button
-                    className="action-button saved-report-notice-btn"
-                    onClick={() => loadSavedReport(savedReportMeta.id)}
-                  >
-                    Load
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="tab-panel">
-              <div className="tab-bar" role="tablist">
-                <button
-                  role="tab"
-                  aria-selected={activeTab === "analysis"}
-                  className={`tab-button${activeTab === "analysis" ? " tab-active" : ""}`}
-                  onClick={() => setActiveTabTracked("analysis")}
-                >
-                  Explorer
-                </button>
-                <button
-                  role="tab"
-                  aria-selected={activeTab === "strategize"}
-                  className={`tab-button${activeTab === "strategize" ? " tab-active" : ""}`}
-                  onClick={() => setActiveTabTracked("strategize")}
-                >
-                  AI Coach
-                </button>
-              </div>
-
-              <div className="tab-content">
-                {activeTab === "strategize" ? (
-                  <CoachPane
-                    messages={coachMessages}
-                    isLoading={isCoachLoading}
-                    canAsk={Boolean(evaluation) || displayThoughts.length > 0}
-                    apiKeyStatus={apiKeyStatus}
-                    onAskCoach={askCoach}
-                    onClearThread={() => setCoachMessages([])}
-                    onMoveClick={handleCoachMoveClick}
-                    canNavigateMove={canNavigateCoachMove}
-                    onOpenSettings={() => setShowSettingsModal(true)}
-                  />
-                ) : (
-                  <ExplorerPane
-                    sideToMove={sideToMove}
-                    displayThoughts={displayThoughts}
-                    currentDepth={currentDepth}
-                    engineStatus={engineStatus}
-                    engineError={engineError}
-                    isPaused={isPaused}
-                    showArrows={showArrows}
-                    isGameOver={isGameOver}
-                    onTogglePause={togglePause}
-                    onToggleArrows={() => setShowArrows((v) => !v)}
-                    onPlayLineToMove={playLineToMove}
-                    onRetryEngine={restartEngine}
-                  />
-                )}
               </div>
             </div>
-
-            <MovesPanel
-              fens={gameHistory}
-              sans={gameSanList}
-              currentIndex={currentMoveIndex}
-              onNavigate={navigateToMove}
-            />
-          </div>
-        </div>
+          </aside>
+        </>
       )}
 
       {showReportSetup && (

@@ -1,15 +1,11 @@
-// Compact icon toolbar under the board: navigation cluster on the left,
-// copy & board actions on the right.
+// Obsidian Blade board toolbar: chamfered navigation blades on the left,
+// slashed monospace instrument actions on the right.
 import { useState } from "react";
 import {
   SkipBackIcon,
   BackIcon,
   ForwardIcon,
   SkipForwardIcon,
-  FlipIcon,
-  ResetIcon,
-  ImportIcon,
-  CopyIcon,
   CheckIcon,
 } from "../icons";
 
@@ -59,7 +55,7 @@ export function BoardToolbar({
     <div className="board-toolbar">
       <div className="toolbar-cluster">
         <button
-          className="action-button icon-btn"
+          className="blade-step-btn"
           onClick={onStart}
           disabled={!canNavigateBack}
           title="First position (,)"
@@ -68,25 +64,27 @@ export function BoardToolbar({
           <SkipBackIcon />
         </button>
         <button
-          className="action-button icon-btn"
+          className="blade-step-btn"
           onClick={onBack}
           disabled={!canNavigateBack}
           title="Previous move (←)"
           aria-label="Previous move"
         >
           <BackIcon />
+          <span>PREV</span>
         </button>
         <button
-          className="action-button icon-btn"
+          className="blade-step-btn"
           onClick={onForward}
           disabled={!canNavigateForward}
           title="Next move (→)"
           aria-label="Next move"
         >
+          <span>NEXT</span>
           <ForwardIcon />
         </button>
         <button
-          className="action-button icon-btn"
+          className="blade-step-btn"
           onClick={onEnd}
           disabled={!canNavigateForward}
           title="Last position (.)"
@@ -97,54 +95,65 @@ export function BoardToolbar({
       </div>
 
       <div className="toolbar-cluster">
-        {onCopyFen && (
-          <button
-            className={`toolbar-copy-btn${copied === "fen" ? " is-copied" : ""}`}
-            onClick={() => handleCopy("fen")}
-            title="Copy current FEN"
-          >
-            {copied === "fen" ? <CheckIcon /> : <CopyIcon />}
-            <span>{copied === "fen" ? "Copied" : "FEN"}</span>
-          </button>
-        )}
-        {onCopyPgn && (
-          <button
-            className={`toolbar-copy-btn${copied === "pgn" ? " is-copied" : ""}`}
-            onClick={() => handleCopy("pgn")}
-            disabled={!hasMoves}
-            title="Copy game PGN"
-          >
-            {copied === "pgn" ? <CheckIcon /> : <CopyIcon />}
-            <span>{copied === "pgn" ? "Copied" : "PGN"}</span>
-          </button>
-        )}
-        {(onCopyFen || onCopyPgn) && <div className="toolbar-divider" />}
         <button
-          className="action-button icon-btn"
+          className="blade-slash-btn"
           onClick={onFlip}
           title="Flip board (f)"
           aria-label="Flip board"
         >
-          <FlipIcon />
+          / FLIP
         </button>
+        {onCopyFen && (
+          <button
+            className={`blade-slash-btn${copied === "fen" ? " is-copied" : ""}`}
+            onClick={() => handleCopy("fen")}
+            title="Copy current FEN"
+          >
+            {copied === "fen" ? (
+              <>
+                <span>/ COPIED</span>
+                <CheckIcon />
+              </>
+            ) : (
+              <span>/ FEN</span>
+            )}
+          </button>
+        )}
+        {onCopyPgn && (
+          <button
+            className={`blade-slash-btn${copied === "pgn" ? " is-copied" : ""}`}
+            onClick={() => handleCopy("pgn")}
+            disabled={!hasMoves}
+            title="Copy game PGN"
+          >
+            {copied === "pgn" ? (
+              <>
+                <span>/ COPIED</span>
+                <CheckIcon />
+              </>
+            ) : (
+              <span>/ PGN</span>
+            )}
+          </button>
+        )}
         {onImport && (
           <button
-            className="action-button icon-btn"
+            className="blade-slash-btn"
             onClick={onImport}
             title="Import FEN or PGN"
             aria-label="Import FEN or PGN"
           >
-            <ImportIcon />
+            / IMPORT
           </button>
         )}
         {onReset && (
           <button
-            className="action-button icon-btn"
+            className="blade-slash-btn"
             onClick={onReset}
             title="Reset board"
             aria-label="Reset board"
           >
-            <ResetIcon />
+            / RESET
           </button>
         )}
       </div>

@@ -109,21 +109,23 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
             Installing optional neural-network analysis
           </p>
 
-          <div style={{ textAlign: "left" }}>
-            <AgentThinkingIndicator
-              action={progress.stage === "verifying" ? "analyzing" : "executing"}
-              palette="prism-chrome"
-              variant="card"
-              className="rook-thinking-card"
-              label={stageLabel(progress.stage)}
-              detail={
-                progress.total > 0
-                  ? `${progressPercent}% · ${formatBytes(progress.downloaded)} / ${formatBytes(progress.total)}`
-                  : progress.stage === "verifying"
-                    ? "Validating checksum and weights"
-                    : "Connecting to release server"
-              }
-            />
+          <div className="blade-focal-frame" style={{ textAlign: "left" }}>
+            <div className="blade-focal-inner">
+              <AgentThinkingIndicator
+                action={progress.stage === "verifying" ? "analyzing" : "executing"}
+                palette="prism-chrome"
+                variant="inline"
+                className="blade-thinking"
+                label={stageLabel(progress.stage)}
+                detail={
+                  progress.total > 0
+                    ? `${progressPercent}% · ${formatBytes(progress.downloaded)} / ${formatBytes(progress.total)}`
+                    : progress.stage === "verifying"
+                      ? "Validating checksum and weights"
+                      : "Connecting to release server"
+                }
+              />
+            </div>
           </div>
 
           {progress.total > 0 && (

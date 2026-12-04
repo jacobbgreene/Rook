@@ -237,7 +237,8 @@ export function computeSquareStyles(params: {
         const g = new Chess(prevFen);
         const move = g.move(san);
         if (move) {
-          let color = "rgba(165, 196, 255, 0.28)";
+          let bg = "rgba(165, 209, 255, 0.22)";
+          let frame = "inset 0 0 0 1.5px rgba(180, 214, 255, 0.72)";
           if (postGameReport && activeTab === "report") {
             const { moveNumber: moveNum, side } = moveInfoAt(
               gameHistory,
@@ -249,39 +250,48 @@ export function computeSquareStyles(params: {
             if (moment) {
               switch (moment.category) {
                 case "blunder":
-                  color = "rgba(255, 80, 80, 0.45)";
+                  bg = "rgba(255, 80, 80, 0.36)";
+                  frame = "inset 0 0 0 2px rgba(255, 107, 107, 0.9)";
                   break;
                 case "mistake":
-                  color = "rgba(255, 165, 0, 0.4)";
+                  bg = "rgba(255, 165, 0, 0.32)";
+                  frame = "inset 0 0 0 2px rgba(255, 176, 103, 0.85)";
                   break;
                 case "inaccuracy":
-                  color = "rgba(240, 180, 50, 0.4)";
+                  bg = "rgba(240, 180, 50, 0.3)";
+                  frame = "inset 0 0 0 2px rgba(232, 212, 77, 0.85)";
                   break;
                 case "turning_point":
-                  color = "rgba(80, 180, 255, 0.4)";
+                  bg = "rgba(80, 180, 255, 0.32)";
+                  frame = "inset 0 0 0 2px rgba(107, 197, 255, 0.85)";
                   break;
                 case "great_move":
                 case "capitalized":
-                  color = "rgba(74, 222, 128, 0.45)";
+                  bg = "rgba(74, 222, 128, 0.34)";
+                  frame = "inset 0 0 0 2px rgba(94, 226, 154, 0.9)";
                   break;
                 case "brilliant":
-                  color = "rgba(251, 191, 36, 0.45)";
+                  bg = "rgba(251, 191, 36, 0.34)";
+                  frame = "inset 0 0 0 2px rgba(251, 191, 36, 0.9)";
                   break;
                 case "trap":
                 case "golden_opportunity":
-                  color = "rgba(244, 114, 182, 0.4)";
+                  bg = "rgba(244, 114, 182, 0.34)";
+                  frame = "inset 0 0 0 2px rgba(244, 114, 182, 0.9)";
                   break;
                 case "critical":
-                  color = "rgba(34, 211, 238, 0.45)";
+                  bg = "rgba(34, 211, 238, 0.34)";
+                  frame = "inset 0 0 0 2px rgba(103, 232, 249, 0.9)";
                   break;
                 case "opportunity":
-                  color = "rgba(196, 181, 253, 0.4)";
+                  bg = "rgba(196, 181, 253, 0.32)";
+                  frame = "inset 0 0 0 2px rgba(196, 181, 253, 0.85)";
                   break;
               }
             }
           }
-          styles[move.from] = { backgroundColor: color };
-          styles[move.to] = { backgroundColor: color };
+          styles[move.from] = { backgroundColor: bg, boxShadow: frame };
+          styles[move.to] = { backgroundColor: bg, boxShadow: frame };
         }
       } catch {
         // Ignore malformed history entries
@@ -289,7 +299,7 @@ export function computeSquareStyles(params: {
     }
   }
 
-  // Click-to-move selection & legal destination indicators
+  // Click-to-move selection & sharp geometric legal-move targets
   if (selectedSquare) {
     try {
       const chess = new Chess(currentFen);
@@ -299,15 +309,16 @@ export function computeSquareStyles(params: {
       });
       styles[selectedSquare] = {
         ...styles[selectedSquare],
-        backgroundColor: "rgba(255, 255, 255, 0.32)",
+        backgroundColor: "rgba(165, 209, 255, 0.28)",
+        boxShadow: "inset 0 0 0 2px rgba(237, 237, 240, 0.92)",
       };
       for (const m of legal) {
         const isCapture = Boolean(m.captured);
         styles[m.to] = {
           ...styles[m.to],
           backgroundImage: isCapture
-            ? "radial-gradient(circle, transparent 62%, rgba(12, 12, 14, 0.44) 64%, rgba(12, 12, 14, 0.44) 78%, transparent 80%)"
-            : "radial-gradient(circle, rgba(12, 12, 14, 0.32) 22%, transparent 24%)",
+            ? "radial-gradient(circle, transparent 58%, rgba(237, 237, 240, 0.72) 60%, rgba(237, 237, 240, 0.72) 72%, transparent 74%)"
+            : "radial-gradient(circle, rgba(237, 237, 240, 0.78) 16%, rgba(165, 209, 255, 0.35) 20%, transparent 23%)",
         };
       }
     } catch {

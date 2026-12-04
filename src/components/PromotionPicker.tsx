@@ -24,24 +24,26 @@ export function PromotionPicker({ side, onSelect, onCancel }: PromotionPickerPro
       role="dialog"
       aria-label="Choose promotion piece"
     >
-      <PopIn className="promotion-card" onClick={(e) => e.stopPropagation()}>
-        <div className="promotion-title">Promote pawn</div>
-        <div className="promotion-choices">
-          {CHOICES.map((c) => (
-            <button
-              key={c.piece}
-              className="promotion-choice-btn"
-              onClick={() => onSelect(c.piece)}
-              autoFocus={c.piece === "q"}
-            >
-              <span className="promotion-glyph" aria-hidden="true">
-                {side === "w" ? c.white : c.black}
-              </span>
-              <span className="promotion-label">{c.label}</span>
-            </button>
-          ))}
-        </div>
-      </PopIn>
+      <div className="promotion-frame" onClick={(e) => e.stopPropagation()}>
+        <PopIn className="promotion-card">
+          <div className="promotion-title">// Promote pawn</div>
+          <div className="promotion-choices">
+            {CHOICES.map((c) => (
+              <button
+                key={c.piece}
+                className="promotion-choice-btn"
+                onClick={() => onSelect(c.piece)}
+                autoFocus={c.piece === "q"}
+              >
+                <span className="promotion-glyph" aria-hidden="true">
+                  {side === "w" ? c.white : c.black}
+                </span>
+                <span className="promotion-label">{c.label}</span>
+              </button>
+            ))}
+          </div>
+        </PopIn>
+      </div>
     </div>
   );
 }

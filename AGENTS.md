@@ -21,8 +21,9 @@ Gates: `npx tsc --noEmit`, `npm test`, `npm run build`, `cargo clippy --all-targ
 
 ## Layout
 
-- `src/App.tsx` — app orchestration & layout shell. Pure chess/board helpers live in
-  `src/chessHelpers.ts`. UI lives in `src/components/` (`AppHeader`, `BoardSection`,
+- `src/App.tsx` — 3-column Obsidian Blade shell (`AppSpine`, board stage, and
+  telemetry dock). Pure chess/board helpers live in `src/chessHelpers.ts`.
+  UI lives in `src/components/` (`AppSpine`, `BoardSection`,
   `BoardToolbar`, `PromotionPicker`, `ExplorerPane`, `CoachPane`, `ReportView`,
   `EvalGraph`, `AnalysisProgressCard`, `AgentThinking/`, and modals).
   Icons in `src/icons.tsx`, spring animations in `src/animate.tsx`.

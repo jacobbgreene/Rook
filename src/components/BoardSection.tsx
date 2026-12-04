@@ -6,7 +6,6 @@ import { Chessboard } from "react-chessboard";
 import { EvalBar } from "./EvalBar";
 import { BoardToolbar } from "./BoardToolbar";
 import { PromotionPicker, type PromotionPiece } from "./PromotionPicker";
-import { CHROME_PIECES } from "./chromePieces";
 import type { BoardArrow } from "../chessHelpers";
 
 // Memoized so engine-eval updates (which only affect EvalBar) don't
@@ -84,27 +83,26 @@ export function BoardSection({
   const options = useMemo(
     () => ({
       position: fen,
-      pieces: CHROME_PIECES,
       onPieceDrop,
       onSquareClick,
       arrows,
       boardOrientation,
       animationDurationInMs: 120,
       squareStyles,
-      darkSquareStyle: { backgroundColor: "#3e404a" },
-      lightSquareStyle: { backgroundColor: "#d5d7dd" },
+      darkSquareStyle: { backgroundColor: "#565d6e" },
+      lightSquareStyle: { backgroundColor: "#cfd4de" },
       darkSquareNotationStyle: {
-        color: "rgba(237, 237, 240, 0.44)",
+        color: "rgba(241, 242, 246, 0.52)",
         fontSize: "10.5px",
-        fontWeight: 500,
+        fontWeight: 600,
       },
       lightSquareNotationStyle: {
-        color: "rgba(18, 18, 22, 0.44)",
+        color: "rgba(10, 11, 16, 0.52)",
         fontSize: "10.5px",
-        fontWeight: 500,
+        fontWeight: 600,
       },
       dropSquareStyle: {
-        boxShadow: "inset 0 0 0 2px rgba(237, 237, 240, 0.65)",
+        boxShadow: "inset 0 0 0 2px rgba(180, 214, 255, 0.85)",
       },
     }),
     [fen, onPieceDrop, onSquareClick, arrows, boardOrientation, squareStyles],
@@ -120,23 +118,27 @@ export function BoardSection({
           boardOrientation={boardOrientation}
           hasGame={hasGame}
         />
-        <div className="board-wrap">
-          <MemoChessboard options={options} />
-          {statusBadge && (
-            <div
-              className={`board-status-badge${statusBadge.isCheckmate ? " is-checkmate" : ""}`}
-              role="status"
-            >
-              {statusBadge.text}
+        <div className="board-bezel">
+          <div className="board-bezel-mat">
+            <div className="board-wrap">
+              <MemoChessboard options={options} />
+              {statusBadge && (
+                <div
+                  className={`board-status-badge${statusBadge.isCheckmate ? " is-checkmate" : ""}`}
+                  role="status"
+                >
+                  {statusBadge.text}
+                </div>
+              )}
+              {pendingPromotion && onSelectPromotion && onCancelPromotion && (
+                <PromotionPicker
+                  side={pendingPromotion.side}
+                  onSelect={onSelectPromotion}
+                  onCancel={onCancelPromotion}
+                />
+              )}
             </div>
-          )}
-          {pendingPromotion && onSelectPromotion && onCancelPromotion && (
-            <PromotionPicker
-              side={pendingPromotion.side}
-              onSelect={onSelectPromotion}
-              onCancel={onCancelPromotion}
-            />
-          )}
+          </div>
         </div>
       </div>
       <BoardToolbar

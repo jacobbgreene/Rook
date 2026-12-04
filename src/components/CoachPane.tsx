@@ -1,5 +1,5 @@
-// Interactive AI Coach pane: one-click Strategize, follow-up Q&A thread,
-// clickable ChessMarkdown move chips, and Prism-Chrome thinking indicator.
+// Obsidian Blade AI Coach console: prismatic focal bay, grounded strategic
+// briefing thread, clickable move chips, and slashed quick prompts.
 import { useEffect, useRef, useState } from "react";
 import { stripLatex } from "../utils";
 import { ChessMarkdown } from "./ChessMarkdown";
@@ -33,10 +33,10 @@ interface CoachPaneProps {
   onOpenSettings: () => void;
 }
 
-const QUICK_PROMPTS = [
-  "What's my best plan here?",
-  "What is my opponent threatening?",
-  "Why is the top engine move best?",
+const QUICK_PROMPTS: { tag: string; prompt: string }[] = [
+  { tag: "/ BEST PLAN", prompt: "What's my best plan here?" },
+  { tag: "/ THREATS", prompt: "What is my opponent threatening?" },
+  { tag: "/ TOP MOVE", prompt: "Why is the top engine move best?" },
 ];
 
 function providerHasKey(
@@ -102,70 +102,88 @@ export function CoachPane({
 
   return (
     <div className="coach-pane">
-      <div className="coach-toolbar">
-        {selectedModel && !hasKey ? (
-          <button
-            className="coach-model-pill missing-key"
-            onClick={onOpenSettings}
-            title={`Add a ${PROVIDER_LABELS[selectedModel.provider]} API key in Settings`}
-          >
-            {modelLabel} · Add key
-          </button>
-        ) : (
-          <span
-            className="coach-model-pill"
-            title={`Active AI coach model: ${modelLabel}`}
-          >
-            {modelLabel}
-          </span>
-        )}
-
-        <div style={{ display: "flex", gap: "6px" }}>
-          {messages.length > 0 && !isLoading && (
-            <button
-              className="action-button action-button-ghost coach-strategize-btn"
-              onClick={onClearThread}
-              title="Clear coach thread for this position"
-            >
-              Clear
-            </button>
-          )}
-          <button
-            className="action-button action-button-primary coach-strategize-btn"
-            onClick={() => onAskCoach()}
-            disabled={isLoading || !canAsk}
-          >
-            {isLoading ? (
+      <div className="blade-focal-frame">
+        <div className="blade-focal-inner">
+          <div className="blade-focal-left">
+            <div className="blade-focal-well" aria-hidden="true">
               <AgentThinkingIcon
                 action="reasoning"
                 palette="prism-chrome"
-                size={16}
+                size={26}
+                paused={!isLoading}
                 decorative
               />
-            ) : (
-              <CoachIcon />
+            </div>
+            <div className="blade-focal-copy">
+              <span className="blade-focal-title">
+                {isLoading
+                  ? `REASONING · ${elapsed.toFixed(1)}S`
+                  : "AI COACH CONSOLE"}
+              </span>
+              {selectedModel && !hasKey ? (
+                <button
+                  className="coach-model-pill missing-key"
+                  onClick={onOpenSettings}
+                  title={`Add a ${PROVIDER_LABELS[selectedModel.provider]} API key in Settings`}
+                >
+                  {modelLabel} · ADD KEY
+                </button>
+              ) : (
+                <span
+                  className="coach-model-pill"
+                  title={`Active AI coach model: ${modelLabel}`}
+                >
+                  {modelLabel}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+            {messages.length > 0 && !isLoading && (
+              <button
+                className="blade-slash-btn"
+                onClick={onClearThread}
+                title="Clear coach thread for this position"
+              >
+                / CLR
+              </button>
             )}
-            <span>{isLoading ? "Thinking..." : "Strategize"}</span>
-          </button>
+            <button
+              className="action-button action-button-primary coach-strategize-btn"
+              onClick={() => onAskCoach()}
+              disabled={isLoading || !canAsk}
+            >
+              <CoachIcon />
+              <span>{isLoading ? "THINKING" : "STRATEGIZE"}</span>
+            </button>
+          </div>
         </div>
+      </div>
+
+      <div className="blade-section-divider">
+        <span>// COACH BRIEFING</span>
+        <div className="blade-divider-line" />
       </div>
 
       <div className="coach-thread" ref={threadRef}>
         {messages.length === 0 && !isLoading ? (
           <div className="coach-empty">
             <div>
-              Ask the AI Coach for grounded guidance based strictly on
-              Stockfish&apos;s candidate lines. Moves in replies are clickable.
+              Grounded tactical guidance anchored strictly to Stockfish&apos;s
+              verified candidate lines. Click any SAN move inside replies to
+              play it on the board.
             </div>
             <div className="coach-quick-prompts">
-              {QUICK_PROMPTS.map((prompt) => (
+              {QUICK_PROMPTS.map((item) => (
                 <button
-                  key={prompt}
+                  key={item.tag}
                   className="coach-prompt-chip"
                   disabled={!canAsk}
-                  onClick={() => onAskCoach(prompt)}
+                  onClick={() => onAskCoach(item.prompt)}
+                  title={item.prompt}
                 >
-                  {prompt}
+                  {item.tag}
                 </button>
               ))}
             </div>
@@ -209,15 +227,19 @@ export function CoachPane({
         )}
 
         {isLoading && (
-          <AgentThinkingIndicator
-            action="reasoning"
-            palette="prism-chrome"
-            variant="card"
-            className="rook-thinking-card"
-            label="Coach is reading the board"
-            detail="Translating Stockfish lines into strategic advice"
-            elapsedSeconds={elapsed}
-          />
+          <div className="blade-focal-frame">
+            <div className="blade-focal-inner">
+              <AgentThinkingIndicator
+                action="reasoning"
+                palette="prism-chrome"
+                variant="inline"
+                className="blade-thinking"
+                label="Coach is reading the board"
+                detail="Translating Stockfish lines into strategic advice"
+                elapsedSeconds={elapsed}
+              />
+            </div>
+          </div>
         )}
       </div>
 
@@ -236,8 +258,8 @@ export function CoachPane({
           }}
           placeholder={
             canAsk
-              ? "Ask a follow-up about this position..."
-              : "Waiting for Stockfish evaluation..."
+              ? "// ask coach about this position..."
+              : "// waiting for stockfish evaluation..."
           }
         />
         <button

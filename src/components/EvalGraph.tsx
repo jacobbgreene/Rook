@@ -183,7 +183,7 @@ export function EvalGraph({
         </defs>
 
         {/* Background bands */}
-        <rect x="0" y="0" width={WIDTH} height={HEIGHT} fill="#0e0e11" rx="4" />
+        <rect x="0" y="0" width={WIDTH} height={HEIGHT} fill="#0a0b10" rx="0" />
 
         {/* Subtle reference lines */}
         <line
@@ -191,7 +191,7 @@ export function EvalGraph({
           y1={MID_Y}
           x2={WIDTH}
           y2={MID_Y}
-          stroke="rgba(255,255,255,0.14)"
+          stroke="rgba(165, 209, 255, 0.22)"
           strokeWidth="1"
           strokeDasharray="3 3"
         />
@@ -200,19 +200,19 @@ export function EvalGraph({
         <path
           d={whiteAreaPath}
           clipPath="url(#rook-eval-above)"
-          fill="rgba(237, 237, 240, 0.24)"
+          fill="rgba(165, 209, 255, 0.2)"
         />
         <path
           d={blackAreaPath}
           clipPath="url(#rook-eval-below)"
-          fill="rgba(255, 107, 107, 0.16)"
+          fill="rgba(248, 113, 113, 0.16)"
         />
 
         {/* Evaluation curve */}
         <path
           d={linePath}
           fill="none"
-          stroke="rgba(237, 237, 240, 0.88)"
+          stroke="#e8ebf5"
           strokeWidth="1.6"
           strokeLinejoin="round"
         />
