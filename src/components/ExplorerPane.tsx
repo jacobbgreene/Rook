@@ -11,6 +11,7 @@ interface ExplorerPaneProps {
   currentDepth: number;
   engineStatus: LiveEngineState;
   engineError: string | null;
+  isDesktopRuntime: boolean;
   isPaused: boolean;
   showArrows: boolean;
   isGameOver: boolean;
@@ -26,6 +27,7 @@ export function ExplorerPane({
   currentDepth,
   engineStatus,
   engineError,
+  isDesktopRuntime,
   isPaused,
   showArrows,
   isGameOver,
@@ -44,8 +46,9 @@ export function ExplorerPane({
     engineStatus !== "error" &&
     (isActivelySearching || displayThoughts.length === 0);
 
-  const focalTitle =
-    engineStatus === "error"
+  const focalTitle = !isDesktopRuntime
+    ? "BROWSER PREVIEW"
+    : engineStatus === "error"
       ? "STOCKFISH OFFLINE"
       : isGameOver
         ? "POSITION TERMINAL"
@@ -57,8 +60,9 @@ export function ExplorerPane({
               ? "ENGINE LOCKED"
               : "ANALYZING POSITION";
 
-  const focalSub =
-    engineStatus === "error"
+  const focalSub = !isDesktopRuntime
+    ? "TAURI DESKTOP APP REQUIRED"
+    : engineStatus === "error"
       ? "CHECK BINARY OR PATH"
       : isGameOver
         ? "STEP BACK TO INSPECT"
@@ -141,7 +145,16 @@ export function ExplorerPane({
             Game over — step back through the move tape to inspect earlier positions.
           </div>
         ) : displayThoughts.length === 0 ? (
-          isPaused ? (
+          !isDesktopRuntime ? (
+            <div className="explorer-waiting-panel">
+              <span className="explorer-waiting-tag">// DESKTOP BACKEND NOT CONNECTED</span>
+              <p className="explorer-waiting-copy">
+                You&apos;re viewing the Vite web preview. Launch the Tauri desktop app
+                with <code>npm run tauri dev</code> to run live Stockfish lines, AI Coach,
+                and full game reports.
+              </p>
+            </div>
+          ) : isPaused ? (
             <div className="explorer-waiting-panel">
               <span className="explorer-waiting-tag">// STREAM SUSPENDED</span>
               <p className="explorer-waiting-copy">

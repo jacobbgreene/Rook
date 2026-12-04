@@ -1751,6 +1751,38 @@ textarea:focus-visible {
   font-size: 0.78rem;
 }
 
+.report-error-card {
+  padding: 16px 15px;
+  clip-path: var(--chamfer-sm);
+  background-color: var(--danger-soft);
+  border-left: 2.5px solid var(--danger);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.report-error-title {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--danger);
+}
+
+.report-error-message {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: #fecaca;
+}
+
+.report-error-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
 /* Critical Moment Cards (Chamfered Blades) */
 .critical-moment-card {
   padding: 11px 12px;

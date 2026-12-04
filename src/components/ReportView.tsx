@@ -217,6 +217,7 @@ interface ReportViewProps {
   analysisProgress: AnalysisPhase | null;
   classifiedMoments: ClassifiedMomentPreview[];
   report: GameAnalysisReport | null;
+  reportError?: string | null;
   reportEvaluations: PositionEval[] | null;
   reportPerspective: "white" | "black";
   // Move list interaction
@@ -268,6 +269,7 @@ export function ReportView(props: ReportViewProps) {
     analysisProgress,
     classifiedMoments,
     report,
+    reportError,
     reportEvaluations,
     reportPerspective,
     mainLineHistory,
@@ -771,7 +773,13 @@ export function ReportView(props: ReportViewProps) {
 
       <aside className="blade-dock">
         <div className="blade-section-divider">
-          <span>{isLoading ? "// REPORT PIPELINE" : "// CRITICAL MOMENTS"}</span>
+          <span>
+            {isLoading
+              ? "// REPORT PIPELINE"
+              : reportError
+                ? "// ANALYSIS STATUS"
+                : "// CRITICAL MOMENTS"}
+          </span>
           <div className="blade-divider-line" />
         </div>
 
@@ -782,6 +790,22 @@ export function ReportView(props: ReportViewProps) {
             classifiedMoments={classifiedMoments}
             onCancel={onCancelAnalysis}
           />
+        ) : reportError ? (
+          <div className="report-error-card" role="alert">
+            <span className="report-error-title">// ANALYSIS FAILED</span>
+            <p className="report-error-message">{reportError}</p>
+            <div className="report-error-actions">
+              <button
+                className="action-button action-button-primary"
+                onClick={onRegenerate}
+              >
+                Retry
+              </button>
+              <button className="action-button" onClick={onExitToGame}>
+                ← Back to game
+              </button>
+            </div>
+          </div>
         ) : report ? (
           <>
             <div className="moment-summary-bar">

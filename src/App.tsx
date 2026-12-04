@@ -27,6 +27,7 @@ import {
   type BoardArrow,
 } from "./chessHelpers";
 import { useLiveEngine, type EngineThought } from "./useLiveEngine";
+import { isTauriRuntime } from "./utils";
 import { SetupWizard } from "./SetupWizard";
 import { LibraryIcon, ReportIcon } from "./icons";
 import { AppSpine } from "./components/AppSpine";
@@ -108,6 +109,7 @@ function App() {
   // Post-game report state
   const [postGameReport, setPostGameReport] =
     useState<GameAnalysisReport | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
   const [reportEvaluations, setReportEvaluationsState] = useState<
     PositionEval[] | null
   >(null);
@@ -443,6 +445,7 @@ function App() {
     setIsPostGameLoading(true);
     setActiveTabTracked("report");
     setPostGameReport(null);
+    setReportError(null);
     setReportEvaluations(null);
     setSavedReportId(null);
     setMainLineHistoryTracked([...history], [...sanList]);
@@ -527,29 +530,32 @@ function App() {
         evaluations,
         gameSanList: [...sanList],
       };
-      await invoke("save_report", { report: savedReport });
-      setSavedReportId(id);
-      setSavedReportMeta({
-        id,
-        gameHash,
-        createdAt: savedReport.createdAt,
-        perspective,
-        moveCount: sanList.length,
-        openingMoves,
-        criticalMomentCount: report.criticalMoments.length,
-        result,
-        whitePlayer: playerNames.white ?? null,
-        blackPlayer: playerNames.black ?? null,
-      });
+      try {
+        await invoke("save_report", { report: savedReport });
+        setSavedReportId(id);
+        setSavedReportMeta({
+          id,
+          gameHash,
+          createdAt: savedReport.createdAt,
+          perspective,
+          moveCount: sanList.length,
+          openingMoves,
+          criticalMomentCount: report.criticalMoments.length,
+          result,
+          whitePlayer: playerNames.white ?? null,
+          blackPlayer: playerNames.black ?? null,
+        });
+      } catch (saveErr) {
+        console.warn("Failed to persist report to disk:", saveErr);
+      }
     } catch (error) {
       const cancelled =
         analysisCancelledRef.current ||
         String(error).includes(ANALYSIS_CANCELLED);
       if (!cancelled && gen === reportGenRef.current) {
-        setPostGameReport({
-          criticalMoments: [],
-          thematicSummary: `Analysis failed: ${error}`,
-        });
+        const message =
+          error instanceof Error ? error.message : String(error);
+        setReportError(message);
       }
     } finally {
       if (gen === reportGenRef.current) {
@@ -702,6 +708,7 @@ function App() {
     const newGame = new Chess();
     setActiveTabTracked("analysis");
     setPostGameReport(null);
+    setReportError(null);
     setMainLineHistoryTracked(null);
     setReportEvaluations(null);
     setShowReportSetup(false);
@@ -791,6 +798,7 @@ function App() {
 
     setActiveTabTracked("analysis");
     setPostGameReport(null);
+    setReportError(null);
     setMainLineHistoryTracked(null);
     setReportEvaluations(null);
     setShowReportSetup(false);
@@ -1166,6 +1174,7 @@ function App() {
       setReportPerspective(saved.perspective);
       setBoardOrientation(saved.perspective);
       setPostGameReport(saved.report);
+      setReportError(null);
       setReportEvaluations(saved.evaluations || null);
       setSavedReportId(saved.id);
       setActiveTabTracked("report");
@@ -1259,6 +1268,7 @@ function App() {
   const closeReport = () => {
     reportGenRef.current++;
     setPostGameReport(null);
+    setReportError(null);
     setIsPostGameLoading(false);
     setMainLineHistoryTracked(null);
     setReportEvaluations(null);
@@ -1409,6 +1419,7 @@ function App() {
           analysisProgress={analysisProgress}
           classifiedMoments={classifiedMoments}
           report={postGameReport}
+          reportError={reportError}
           reportEvaluations={reportEvaluations}
           reportPerspective={reportPerspective}
           mainLineHistory={mainLineHistory}
@@ -1534,6 +1545,7 @@ function App() {
                   messages={coachMessages}
                   isLoading={isCoachLoading}
                   canAsk={Boolean(evaluation) || displayThoughts.length > 0}
+                  isDesktopRuntime={isTauriRuntime()}
                   apiKeyStatus={apiKeyStatus}
                   onAskCoach={askCoach}
                   onClearThread={() => setCoachMessages([])}
@@ -1548,6 +1560,7 @@ function App() {
                   currentDepth={currentDepth}
                   engineStatus={engineStatus}
                   engineError={engineError}
+                  isDesktopRuntime={isTauriRuntime()}
                   isPaused={isPaused}
                   showArrows={showArrows}
                   isGameOver={isGameOver}

@@ -1,6 +1,7 @@
 import { Chess } from "chess.js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { isTauriRuntime } from "./utils";
 
 // ═══════════════════════════════════════════════════════════════
 // Shared Data Models
@@ -245,6 +246,13 @@ export async function runEnginePass(
   depth: number = 15,
   onProgress?: (current: number, total: number) => void,
 ): Promise<PositionEval[]> {
+  if (!isTauriRuntime()) {
+    throw new Error(
+      "Full game reports require the Rook desktop app (Tauri + local Stockfish). " +
+        "Launch Rook with `npm run tauri dev` instead of opening the Vite browser preview at localhost:1420.",
+    );
+  }
+
   // Subscribe to progress events from the Rust worker pool
   let unlisten: UnlistenFn | undefined;
   if (onProgress) {

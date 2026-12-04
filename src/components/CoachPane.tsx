@@ -25,6 +25,7 @@ interface CoachPaneProps {
   messages: CoachMessage[];
   isLoading: boolean;
   canAsk: boolean;
+  isDesktopRuntime: boolean;
   apiKeyStatus: ApiKeyStatus | null;
   onAskCoach: (question?: string) => void;
   onClearThread: () => void;
@@ -53,6 +54,7 @@ export function CoachPane({
   messages,
   isLoading,
   canAsk,
+  isDesktopRuntime,
   apiKeyStatus,
   onAskCoach,
   onClearThread,
@@ -257,9 +259,11 @@ export function CoachPane({
             }
           }}
           placeholder={
-            canAsk
-              ? "// ask coach about this position..."
-              : "// waiting for stockfish evaluation..."
+            !isDesktopRuntime
+              ? "// launch `npm run tauri dev` for ai coach..."
+              : canAsk
+                ? "// ask coach about this position..."
+                : "// waiting for stockfish evaluation..."
           }
         />
         <button
