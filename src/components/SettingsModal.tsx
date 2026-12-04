@@ -220,7 +220,13 @@ export function SettingsModal({
     : false;
 
   return (
-    <div className="api-key-modal-overlay" onClick={onClose}>
+    <div
+      className="api-key-modal-overlay"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+    >
       <PopIn className="api-key-modal" onClick={(e) => e.stopPropagation()}>
         <h2>
           <span>Settings</span>
@@ -356,11 +362,11 @@ export function SettingsModal({
           above — Gemini 3.7 Flash by default (free via Google AI Studio). Add
           the API key for the provider whose model you want to use; without a
           key, engine analysis still works fully. Keys:{" "}
-          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer" style={{ color: "#7ab3ff" }}>Anthropic</a>
+          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Anthropic</a>
           {", "}
-          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "#7ab3ff" }}>Google AI Studio</a>
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>
           {" (free tier), "}
-          <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" style={{ color: "#7ab3ff" }}>OpenAI</a>
+          <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI</a>
           .
         </div>
       </PopIn>

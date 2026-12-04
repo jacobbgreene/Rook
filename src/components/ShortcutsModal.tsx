@@ -14,7 +14,13 @@ const SHORTCUTS: [string, string][] = [
 
 export function ShortcutsModal({ onClose }: { onClose: () => void }) {
   return (
-    <div className="api-key-modal-overlay" onClick={onClose}>
+    <div
+      className="api-key-modal-overlay"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Keyboard Shortcuts"
+    >
       <PopIn
         className="api-key-modal"
         style={{ maxWidth: "440px" }}

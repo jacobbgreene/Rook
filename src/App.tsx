@@ -1054,6 +1054,33 @@ function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (pendingPromotion) {
+          setPendingPromotion(null);
+          return;
+        }
+        if (showReportSetup) {
+          setShowReportSetup(false);
+          return;
+        }
+        if (showSettingsModal) {
+          setShowSettingsModal(false);
+          return;
+        }
+        if (showSavedReportsModal) {
+          setShowSavedReportsModal(false);
+          return;
+        }
+        if (showHelpModal) {
+          setShowHelpModal(false);
+          return;
+        }
+        if (showImportModal) {
+          setShowImportModal(false);
+          return;
+        }
+      }
+
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
@@ -1114,6 +1141,12 @@ function App() {
     activeTab,
     isExploringVariation,
     togglePause,
+    pendingPromotion,
+    showReportSetup,
+    showSettingsModal,
+    showSavedReportsModal,
+    showHelpModal,
+    showImportModal,
   ]);
 
   const loadSavedReport = async (id: string) => {

@@ -183,7 +183,7 @@ export function EvalGraph({
         </defs>
 
         {/* Background bands */}
-        <rect x="0" y="0" width={WIDTH} height={HEIGHT} fill="#11141c" rx="4" />
+        <rect x="0" y="0" width={WIDTH} height={HEIGHT} fill="#0e0e11" rx="4" />
 
         {/* Subtle reference lines */}
         <line
@@ -191,7 +191,7 @@ export function EvalGraph({
           y1={MID_Y}
           x2={WIDTH}
           y2={MID_Y}
-          stroke="rgba(255,255,255,0.18)"
+          stroke="rgba(255,255,255,0.14)"
           strokeWidth="1"
           strokeDasharray="3 3"
         />
@@ -200,24 +200,20 @@ export function EvalGraph({
         <path
           d={whiteAreaPath}
           clipPath="url(#rook-eval-above)"
-          fill={
-            perspective === "white"
-              ? "rgba(232, 238, 248, 0.28)"
-              : "rgba(122, 179, 255, 0.28)"
-          }
+          fill="rgba(237, 237, 240, 0.24)"
         />
         <path
           d={blackAreaPath}
           clipPath="url(#rook-eval-below)"
-          fill="rgba(255, 107, 107, 0.2)"
+          fill="rgba(255, 107, 107, 0.16)"
         />
 
         {/* Evaluation curve */}
         <path
           d={linePath}
           fill="none"
-          stroke="rgba(226, 234, 248, 0.85)"
-          strokeWidth="1.75"
+          stroke="rgba(237, 237, 240, 0.88)"
+          strokeWidth="1.6"
           strokeLinejoin="round"
         />
 
@@ -225,16 +221,16 @@ export function EvalGraph({
         {Array.from(momentByPly.entries()).map(([ply, m]) => {
           const pt = points[ply];
           if (!pt) return null;
-          const color = MOMENT_DOT_COLOR[m.category] ?? "#7ab3ff";
+          const color = MOMENT_DOT_COLOR[m.category] ?? "#ededf0";
           const isCurrent = ply === activeIdx;
           return (
             <circle
               key={`${ply}-${m.category}`}
               cx={pt.x}
               cy={pt.y}
-              r={isCurrent ? 4.4 : 3.2}
+              r={isCurrent ? 4.4 : 3.1}
               fill={color}
-              stroke="#0f1117"
+              stroke="#0c0c0e"
               strokeWidth="1.2"
             />
           );
@@ -247,7 +243,7 @@ export function EvalGraph({
             y1={2}
             x2={hoverPoint.x}
             y2={HEIGHT - 2}
-            stroke="rgba(255, 255, 255, 0.28)"
+            stroke="rgba(255, 255, 255, 0.24)"
             strokeWidth="1"
           />
         )}
@@ -260,15 +256,15 @@ export function EvalGraph({
               y1={2}
               x2={activePoint.x}
               y2={HEIGHT - 2}
-              stroke="#7ab3ff"
-              strokeWidth="1.5"
+              stroke="#ededf0"
+              strokeWidth="1.4"
             />
             <circle
               cx={activePoint.x}
               cy={activePoint.y}
-              r="3.8"
-              fill="#7ab3ff"
-              stroke="#0f1117"
+              r="3.6"
+              fill="#ededf0"
+              stroke="#0c0c0e"
               strokeWidth="1.4"
             />
           </>

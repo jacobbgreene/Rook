@@ -33,7 +33,13 @@ export function ImportModal({ onImport, onClose }: ImportModalProps) {
   };
 
   return (
-    <div className="report-setup-overlay" onClick={onClose}>
+    <div
+      className="report-setup-overlay"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Import game or position"
+    >
       <PopIn className="report-setup-modal" onClick={(e) => e.stopPropagation()}>
         <h3 className="modal-title">Import game or position</h3>
         <p className="modal-subtitle">

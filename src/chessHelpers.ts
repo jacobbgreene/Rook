@@ -177,9 +177,9 @@ export function computeBestMoveArrows(
         thought.multipv !== 1 && bestScore > 1.0 && lineScore < 0;
       let color = "rgba(148, 163, 184, 0.35)";
       if (isBlunder) color = "rgba(255, 85, 85, 0.72)";
-      else if (thought.multipv === 1) color = "rgba(74, 222, 128, 0.82)";
-      else if (thought.multipv === 2) color = "rgba(96, 165, 250, 0.62)";
-      else if (thought.multipv === 3) color = "rgba(251, 191, 36, 0.58)";
+      else if (thought.multipv === 1) color = "rgba(134, 239, 172, 0.76)";
+      else if (thought.multipv === 2) color = "rgba(186, 214, 255, 0.56)";
+      else if (thought.multipv === 3) color = "rgba(244, 211, 138, 0.5)";
       arrows.push({ startSquare, endSquare, color });
       return arrows;
     }, [])
@@ -237,7 +237,7 @@ export function computeSquareStyles(params: {
         const g = new Chess(prevFen);
         const move = g.move(san);
         if (move) {
-          let color = "rgba(250, 204, 21, 0.34)";
+          let color = "rgba(165, 196, 255, 0.28)";
           if (postGameReport && activeTab === "report") {
             const { moveNumber: moveNum, side } = moveInfoAt(
               gameHistory,
@@ -299,15 +299,15 @@ export function computeSquareStyles(params: {
       });
       styles[selectedSquare] = {
         ...styles[selectedSquare],
-        backgroundColor: "rgba(122, 179, 255, 0.42)",
+        backgroundColor: "rgba(255, 255, 255, 0.32)",
       };
       for (const m of legal) {
         const isCapture = Boolean(m.captured);
         styles[m.to] = {
           ...styles[m.to],
           backgroundImage: isCapture
-            ? "radial-gradient(circle, transparent 62%, rgba(15, 17, 23, 0.42) 64%, rgba(15, 17, 23, 0.42) 78%, transparent 80%)"
-            : "radial-gradient(circle, rgba(15, 17, 23, 0.34) 24%, transparent 26%)",
+            ? "radial-gradient(circle, transparent 62%, rgba(12, 12, 14, 0.44) 64%, rgba(12, 12, 14, 0.44) 78%, transparent 80%)"
+            : "radial-gradient(circle, rgba(12, 12, 14, 0.32) 22%, transparent 24%)",
         };
       }
     } catch {

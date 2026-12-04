@@ -6,6 +6,7 @@ import { Chessboard } from "react-chessboard";
 import { EvalBar } from "./EvalBar";
 import { BoardToolbar } from "./BoardToolbar";
 import { PromotionPicker, type PromotionPiece } from "./PromotionPicker";
+import { CHROME_PIECES } from "./chromePieces";
 import type { BoardArrow } from "../chessHelpers";
 
 // Memoized so engine-eval updates (which only affect EvalBar) don't
@@ -83,14 +84,28 @@ export function BoardSection({
   const options = useMemo(
     () => ({
       position: fen,
+      pieces: CHROME_PIECES,
       onPieceDrop,
       onSquareClick,
       arrows,
       boardOrientation,
       animationDurationInMs: 120,
       squareStyles,
-      darkSquareStyle: { backgroundColor: "#54667a" },
-      lightSquareStyle: { backgroundColor: "#d7dfe8" },
+      darkSquareStyle: { backgroundColor: "#3e404a" },
+      lightSquareStyle: { backgroundColor: "#d5d7dd" },
+      darkSquareNotationStyle: {
+        color: "rgba(237, 237, 240, 0.44)",
+        fontSize: "10.5px",
+        fontWeight: 500,
+      },
+      lightSquareNotationStyle: {
+        color: "rgba(18, 18, 22, 0.44)",
+        fontSize: "10.5px",
+        fontWeight: 500,
+      },
+      dropSquareStyle: {
+        boxShadow: "inset 0 0 0 2px rgba(237, 237, 240, 0.65)",
+      },
     }),
     [fen, onPieceDrop, onSquareClick, arrows, boardOrientation, squareStyles],
   );

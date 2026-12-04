@@ -23,7 +23,13 @@ export function ReportSetupModal({
   onClose,
 }: ReportSetupModalProps) {
   return (
-    <div className="report-setup-overlay" onClick={onClose}>
+    <div
+      className="report-setup-overlay"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Full Game Report"
+    >
       <PopIn className="report-setup-modal" onClick={(e) => e.stopPropagation()}>
         <h3 className="modal-title">Full Game Report</h3>
         <p className="modal-subtitle">Who is this report for?</p>

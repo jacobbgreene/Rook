@@ -9,8 +9,18 @@ const iconProps = {
 } as const;
 
 export const RookMarkIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M6 4h2.5v2.5h2V4h3v2.5h2V4H18v5l-1.8 1.8V17l1.8 1.5V20H6v-1.5L7.8 17v-6.2L6 9V4zm2 17h8v1H8v-1z" />
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+    <defs>
+      <linearGradient id="rook-brand-chrome" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#ffffff" />
+        <stop offset="52%" stopColor="#d8dce8" />
+        <stop offset="100%" stopColor="#9aa3b8" />
+      </linearGradient>
+    </defs>
+    <path
+      fill="url(#rook-brand-chrome)"
+      d="M6 4h2.5v2.5h2V4h3v2.5h2V4H18v5l-1.8 1.8V17l1.8 1.5V20H6v-1.5L7.8 17v-6.2L6 9V4zm2 17h8v1H8v-1z"
+    />
   </svg>
 );
 

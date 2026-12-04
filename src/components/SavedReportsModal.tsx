@@ -81,7 +81,13 @@ export function SavedReportsModal({
   };
 
   return (
-    <div className="saved-reports-overlay" onClick={onClose}>
+    <div
+      className="saved-reports-overlay"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Saved Reports"
+    >
       <PopIn
         className="saved-reports-modal"
         onClick={(e) => {
