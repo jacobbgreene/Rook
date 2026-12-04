@@ -6,6 +6,7 @@ import { Chessboard } from "react-chessboard";
 import { EvalBar } from "./EvalBar";
 import { BoardToolbar } from "./BoardToolbar";
 import { PromotionPicker, type PromotionPiece } from "./PromotionPicker";
+import { LICHESS_PIECES } from "./lichessPieces";
 import type { BoardArrow } from "../chessHelpers";
 
 // Memoized so engine-eval updates (which only affect EvalBar) don't
@@ -83,6 +84,7 @@ export function BoardSection({
   const options = useMemo(
     () => ({
       position: fen,
+      pieces: LICHESS_PIECES,
       onPieceDrop,
       onSquareClick,
       arrows,

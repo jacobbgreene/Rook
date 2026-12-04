@@ -785,6 +785,14 @@ textarea:focus-visible {
   line-height: 1;
 }
 
+.promotion-piece-img {
+  width: 38px;
+  height: 38px;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+
 .promotion-label {
   font-family: var(--font-mono);
   font-size: 0.66rem;
