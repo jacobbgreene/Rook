@@ -20,6 +20,7 @@
 use crate::engine::{extract_i32, extract_pv};
 use crate::live_engine::uci_pv_to_san;
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

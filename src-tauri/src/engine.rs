@@ -173,7 +173,6 @@ impl StockfishWorker {
 
         #[cfg(windows)]
         {
-            use std::os::windows::process::CommandExt;
             const HIGH_PRIORITY_CLASS: u32 = 0x0000_0080;
             cmd.creation_flags(HIGH_PRIORITY_CLASS);
         }

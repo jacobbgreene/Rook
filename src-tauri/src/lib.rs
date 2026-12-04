@@ -555,13 +555,25 @@ impl ApiKeys {
 
 struct AppState {
     api_keys: Mutex<ApiKeys>,
-    live_engine: live_engine::LiveEngineHandle,
+    live_engine: Mutex<live_engine::LiveEngineHandle>,
     config: Mutex<lc0_config::AppConfig>,
     /// Set by `cancel_analysis`; engine passes check it between positions.
     analysis_cancel: Arc<AtomicBool>,
+    /// Cached metadata for saved reports so checking/listing avoids reading
+    /// every full report JSON (and its evaluations array) on every board move.
+    report_index: Mutex<Option<Vec<SavedReportMeta>>>,
 }
 
 // ── Report Persistence ───────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct SavedLc0Eval {
+    wdl: Vec<u32>,
+    score_cp: Option<i32>,
+    top_move_san: String,
+    pv_san: Vec<String>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -607,7 +619,7 @@ struct GameAnalysisReportData {
     thematic_summary: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct CriticalMomentFull {
     fen: String,
@@ -621,6 +633,123 @@ struct CriticalMomentFull {
     best_move_san: String,
     best_line: Vec<String>,
     llm_explanation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lc0_eval: Option<SavedLc0Eval>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bait_move_san: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refutation_line: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refutation_eval: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    secondary_category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    move_index: Option<u32>,
+}
+
+/// Lightweight header representation used when scanning `reports/*.json`
+/// so we never materialize full `evaluations` or `game_history` arrays just
+/// to populate the metadata index.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReportMomentsCountOnly {
+    #[serde(default)]
+    critical_moments: Vec<serde::de::IgnoredAny>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedReportHeader {
+    id: String,
+    game_hash: String,
+    created_at: String,
+    perspective: String,
+    move_count: u32,
+    opening_moves: String,
+    #[serde(default = "default_result")]
+    result: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    white_player: Option<String>,
+    #[serde(default)]
+    black_player: Option<String>,
+    report: ReportMomentsCountOnly,
+}
+
+impl SavedReport {
+    fn to_meta(&self) -> SavedReportMeta {
+        SavedReportMeta {
+            id: self.id.clone(),
+            game_hash: self.game_hash.clone(),
+            created_at: self.created_at.clone(),
+            perspective: self.perspective.clone(),
+            move_count: self.move_count,
+            opening_moves: self.opening_moves.clone(),
+            critical_moment_count: self.report.critical_moments.len() as u32,
+            result: self.result.clone(),
+            name: self.name.clone(),
+            white_player: self.white_player.clone(),
+            black_player: self.black_player.clone(),
+        }
+    }
+}
+
+impl From<SavedReportHeader> for SavedReportMeta {
+    fn from(h: SavedReportHeader) -> Self {
+        Self {
+            id: h.id,
+            game_hash: h.game_hash,
+            created_at: h.created_at,
+            perspective: h.perspective,
+            move_count: h.move_count,
+            opening_moves: h.opening_moves,
+            critical_moment_count: h.report.critical_moments.len() as u32,
+            result: h.result,
+            name: h.name,
+            white_player: h.white_player,
+            black_player: h.black_player,
+        }
+    }
+}
+
+fn scan_report_index(app: &tauri::AppHandle) -> Result<Vec<SavedReportMeta>, String> {
+    ensure_reports_dir(app)?;
+    let dir = get_reports_dir(app)?;
+    let mut reports: Vec<SavedReportMeta> = Vec::new();
+
+    let entries = fs::read_dir(&dir).map_err(|e| e.to_string())?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(contents) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(header) = serde_json::from_str::<SavedReportHeader>(&contents) else {
+            continue;
+        };
+        reports.push(header.into());
+    }
+    reports.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(reports)
+}
+
+fn get_or_load_report_index(
+    state: &AppState,
+    app: &tauri::AppHandle,
+) -> Result<Vec<SavedReportMeta>, String> {
+    {
+        let guard = state.report_index.lock().map_err(|e| e.to_string())?;
+        if let Some(ref cached) = *guard {
+            return Ok(cached.clone());
+        }
+    }
+    let scanned = scan_report_index(app)?;
+    let mut guard = state.report_index.lock().map_err(|e| e.to_string())?;
+    *guard = Some(scanned.clone());
+    Ok(scanned)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -828,12 +957,100 @@ async fn llm_prompt(
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CoachTurn {
+    role: String,
+    content: String,
+}
+
+fn build_coach_preamble(perspective: &str) -> String {
+    format!(
+        "{}\n\n\
+         ## Live Position Coaching Mode\n\
+         - You are coaching the {} player on the current board position.\n\
+         - Keep replies concise (2-4 sentences unless the player asks for detail), practical, and encouraging.\n\
+         - Quote SAN moves cleanly (e.g. Nf3, O-O, exd5) strictly from the provided engine lines or recent moves so the UI can link them onto the board.",
+        COACH_SYSTEM_PROMPT, perspective
+    )
+}
+
+fn build_coach_prompt_text(
+    fen: &str,
+    evaluation: &str,
+    top_lines: &str,
+    perspective: &str,
+    recent_moves: Option<&str>,
+    question: Option<&str>,
+    history: Option<&[CoachTurn]>,
+) -> String {
+    let mut prompt = format!(
+        "Current board state (FEN): {}\n\
+         Player perspective: {}\n\
+         Stockfish evaluation: {}\n\
+         Top Engine Lines:\n{}",
+        fen, perspective, evaluation, top_lines
+    );
+
+    if let Some(moves) = recent_moves {
+        let trimmed = moves.trim();
+        if !trimmed.is_empty() {
+            let capped: String = trimmed.chars().take(600).collect();
+            prompt.push_str(&format!("\n\nRecent game moves: {}", capped));
+        }
+    }
+
+    if let Some(turns) = history {
+        let recent_turns: Vec<&CoachTurn> = turns
+            .iter()
+            .rev()
+            .take(12)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        if !recent_turns.is_empty() {
+            prompt.push_str("\n\nConversation so far on this position:");
+            for turn in recent_turns {
+                let speaker = if turn.role == "user" { "Player" } else { "Coach" };
+                let text: String = turn.content.trim().chars().take(1200).collect();
+                if !text.is_empty() {
+                    prompt.push_str(&format!("\n- {}: {}", speaker, text));
+                }
+            }
+        }
+    }
+
+    match question.map(str::trim).filter(|q| !q.is_empty()) {
+        Some(q) => {
+            let capped: String = q.chars().take(2000).collect();
+            prompt.push_str(&format!(
+                "\n\nPlayer's question: {}\n\
+                 Answer directly for the {} player using only the engine facts provided above.",
+                capped, perspective
+            ));
+        }
+        None => {
+            prompt.push_str(&format!(
+                "\n\nExplain the current position for the {} player and why the top engine move is strong (2-3 sentences max).",
+                perspective
+            ));
+        }
+    }
+
+    prompt
+}
+
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn explain_move(
     fen: String,
     evaluation: String,
     top_lines: String,
     perspective: String,
+    recent_moves: Option<String>,
+    question: Option<String>,
+    history: Option<Vec<CoachTurn>>,
     state: tauri::State<'_, AppState>,
 ) -> Result<String, String> {
     let (_, gemini_key, openai_key, anthropic_key) = resolve_api_keys(&state.api_keys)?;
@@ -842,10 +1059,15 @@ async fn explain_move(
         return Ok("No API key found. Open Settings to add an API key for the model you've selected — engine analysis works fully without one.".to_string());
     }
 
-    let preamble = format!("You are a grandmaster AI chess coach. The user is a beginner to intermediate player. They are currently playing from the perspective of {}. Using the provided current board state (FEN), Stockfish evaluation, and top projected lines, explain the position and tell the user *why* the top suggested move is a good idea. Keep it highly concise (2-3 sentences max), friendly, and instructional. Frame your advice specifically for the {} player.", perspective, perspective);
-    let prompt_text = format!(
-        "Here is the current board state FEN: {}\nStockfish Evaluation: {}\nTop Engine Lines:\n{}",
-        fen, evaluation, top_lines
+    let preamble = build_coach_preamble(&perspective);
+    let prompt_text = build_coach_prompt_text(
+        &fen,
+        &evaluation,
+        &top_lines,
+        &perspective,
+        recent_moves.as_deref(),
+        question.as_deref(),
+        history.as_deref(),
     );
 
     llm_prompt(&preamble, &prompt_text, &state).await
@@ -904,55 +1126,33 @@ async fn generate_thematic_summary(
 // ── Report Persistence Commands ───────────────────────────────
 
 #[tauri::command]
-fn save_report(report: SavedReport, app: tauri::AppHandle) -> Result<(), String> {
+fn save_report(
+    report: SavedReport,
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
     validate_report_id(&report.id)?;
     ensure_reports_dir(&app)?;
     let path = get_reports_dir(&app)?.join(format!("{}.json", report.id));
     let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
-    fs::write(&path, json).map_err(|e| e.to_string())
+    fs::write(&path, json).map_err(|e| e.to_string())?;
+
+    let meta = report.to_meta();
+    let mut guard = state.report_index.lock().map_err(|e| e.to_string())?;
+    if let Some(ref mut index) = *guard {
+        index.retain(|r| r.id != meta.id);
+        index.push(meta);
+        index.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    }
+    Ok(())
 }
 
 #[tauri::command]
-fn list_reports(app: tauri::AppHandle) -> Result<Vec<SavedReportMeta>, String> {
-    ensure_reports_dir(&app)?;
-    let dir = get_reports_dir(&app)?;
-    let mut reports: Vec<SavedReportMeta> = Vec::new();
-
-    let entries = fs::read_dir(&dir).map_err(|e| e.to_string())?;
-    for entry in entries {
-        let entry = match entry {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        let path = entry.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("json") {
-            continue;
-        }
-        let contents = match fs::read_to_string(&path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        let report: SavedReport = match serde_json::from_str(&contents) {
-            Ok(r) => r,
-            Err(_) => continue,
-        };
-        reports.push(SavedReportMeta {
-            id: report.id,
-            game_hash: report.game_hash,
-            created_at: report.created_at,
-            perspective: report.perspective,
-            move_count: report.move_count,
-            opening_moves: report.opening_moves,
-            critical_moment_count: report.report.critical_moments.len() as u32,
-            result: report.result.clone(),
-            name: report.name.clone(),
-            white_player: report.white_player.clone(),
-            black_player: report.black_player.clone(),
-        });
-    }
-
-    reports.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    Ok(reports)
+fn list_reports(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<Vec<SavedReportMeta>, String> {
+    get_or_load_report_index(&state, &app)
 }
 
 #[tauri::command]
@@ -964,14 +1164,29 @@ fn load_report(id: String, app: tauri::AppHandle) -> Result<SavedReport, String>
 }
 
 #[tauri::command]
-fn delete_report(id: String, app: tauri::AppHandle) -> Result<(), String> {
+fn delete_report(
+    id: String,
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
     validate_report_id(&id)?;
     let path = get_reports_dir(&app)?.join(format!("{}.json", id));
-    fs::remove_file(&path).map_err(|e| format!("Failed to delete report: {}", e))
+    fs::remove_file(&path).map_err(|e| format!("Failed to delete report: {}", e))?;
+
+    let mut guard = state.report_index.lock().map_err(|e| e.to_string())?;
+    if let Some(ref mut index) = *guard {
+        index.retain(|r| r.id != id);
+    }
+    Ok(())
 }
 
 #[tauri::command]
-fn rename_report(id: String, name: String, app: tauri::AppHandle) -> Result<(), String> {
+fn rename_report(
+    id: String,
+    name: String,
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
     validate_report_id(&id)?;
     let name = name.trim().to_string();
     if name.chars().count() > 100 {
@@ -982,69 +1197,78 @@ fn rename_report(id: String, name: String, app: tauri::AppHandle) -> Result<(), 
     let mut report: SavedReport =
         serde_json::from_str(&contents).map_err(|e| format!("Failed to parse report: {}", e))?;
     // An empty name clears the custom name and falls back to the opening line.
-    report.name = if name.is_empty() { None } else { Some(name) };
+    let new_name = if name.is_empty() { None } else { Some(name) };
+    report.name = new_name.clone();
     let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
-    fs::write(&path, json).map_err(|e| e.to_string())
+    fs::write(&path, json).map_err(|e| e.to_string())?;
+
+    let mut guard = state.report_index.lock().map_err(|e| e.to_string())?;
+    if let Some(ref mut index) = *guard {
+        if let Some(meta) = index.iter_mut().find(|r| r.id == id) {
+            meta.name = new_name;
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
-fn check_report_exists(game_hash: String, app: tauri::AppHandle) -> Result<Option<SavedReportMeta>, String> {
-    ensure_reports_dir(&app)?;
-    let dir = get_reports_dir(&app)?;
-    let entries = fs::read_dir(&dir).map_err(|e| e.to_string())?;
-
-    for entry in entries {
-        let entry = match entry {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        let path = entry.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("json") {
-            continue;
-        }
-        let contents = match fs::read_to_string(&path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        let report: SavedReport = match serde_json::from_str(&contents) {
-            Ok(r) => r,
-            Err(_) => continue,
-        };
-        if report.game_hash == game_hash {
-            return Ok(Some(SavedReportMeta {
-                id: report.id,
-                game_hash: report.game_hash,
-                created_at: report.created_at,
-                perspective: report.perspective,
-                move_count: report.move_count,
-                opening_moves: report.opening_moves,
-                critical_moment_count: report.report.critical_moments.len() as u32,
-                result: report.result.clone(),
-                name: report.name.clone(),
-                white_player: report.white_player.clone(),
-                black_player: report.black_player.clone(),
-            }));
-        }
-    }
-
-    Ok(None)
+fn check_report_exists(
+    game_hash: String,
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<Option<SavedReportMeta>, String> {
+    let reports = get_or_load_report_index(&state, &app)?;
+    Ok(reports.into_iter().find(|r| r.game_hash == game_hash))
 }
 
 // ── Live Engine Commands ──────────────────────────────────────
 
+fn get_live_engine_handle(state: &AppState) -> Result<live_engine::LiveEngineHandle, String> {
+    state
+        .live_engine
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn live_engine_set_fen(fen: String, state: tauri::State<'_, AppState>) -> Result<(), String> {
-    state.live_engine.set_fen(fen).await
+    let handle = get_live_engine_handle(&state)?;
+    handle.set_fen(fen).await
 }
 
 #[tauri::command]
 async fn live_engine_new_game(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    state.live_engine.new_game().await
+    let handle = get_live_engine_handle(&state)?;
+    handle.new_game().await
 }
 
 #[tauri::command]
 async fn live_engine_stop(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    state.live_engine.stop().await
+    let handle = get_live_engine_handle(&state)?;
+    handle.stop().await
+}
+
+#[tauri::command]
+fn get_live_engine_status(
+    state: tauri::State<'_, AppState>,
+) -> Result<live_engine::LiveEngineStatus, String> {
+    let handle = get_live_engine_handle(&state)?;
+    Ok(handle.status())
+}
+
+#[tauri::command]
+fn restart_live_engine(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<live_engine::LiveEngineStatus, String> {
+    let sf_path = engine::find_stockfish_path().unwrap_or_else(|_| "stockfish".to_string());
+    let fresh = live_engine::spawn_live_engine(app, sf_path);
+    let status = fresh.status();
+    let mut guard = state.live_engine.lock().map_err(|e| e.to_string())?;
+    guard.shutdown();
+    *guard = fresh;
+    Ok(status)
 }
 
 // ── Stockfish Worker Pool Command ─────────────────────────────
@@ -1274,9 +1498,10 @@ pub fn run() {
 
             app.manage(AppState {
                 api_keys: Mutex::new(keys),
-                live_engine,
+                live_engine: Mutex::new(live_engine),
                 config: Mutex::new(config),
                 analysis_cancel: Arc::new(AtomicBool::new(false)),
+                report_index: Mutex::new(None),
             });
             Ok(())
         })
@@ -1299,6 +1524,8 @@ pub fn run() {
             live_engine_set_fen,
             live_engine_new_game,
             live_engine_stop,
+            get_live_engine_status,
+            restart_live_engine,
             get_app_config,
             set_engine_mode,
             save_report_settings,
@@ -1315,9 +1542,145 @@ pub fn run() {
             // Gracefully stop the persistent Stockfish process so it doesn't
             // outlive the app (the child also has kill_on_drop as a backstop).
             if let Some(state) = handle.try_state::<AppState>() {
-                state.live_engine.shutdown();
+                if let Ok(engine) = state.live_engine.lock() {
+                    engine.shutdown();
+                }
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_report_id_guards_filenames() {
+        assert!(validate_report_id("rpt_1723456789000").is_ok());
+        assert!(validate_report_id("abc-123_XYZ").is_ok());
+        assert!(validate_report_id("").is_err());
+        assert!(validate_report_id("../secret").is_err());
+        assert!(validate_report_id("a/b").is_err());
+        assert!(validate_report_id(&"x".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn effective_model_migrates_legacy_and_handles_retired() {
+        let legacy_pro = ApiKeys {
+            use_gemini_pro: true,
+            ..Default::default()
+        };
+        assert_eq!(legacy_pro.effective_model(), GEMINI_PRO_MODEL);
+
+        let retired = ApiKeys {
+            analysis_model: Some("retired-model-id".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(retired.effective_model(), DEFAULT_ANALYSIS_MODEL);
+
+        let valid = ApiKeys {
+            analysis_model: Some("claude-sonnet-5".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(valid.effective_model(), "claude-sonnet-5");
+    }
+
+    #[test]
+    fn critical_moment_full_roundtrips_trap_and_lc0_and_loads_legacy() {
+        let moment = CriticalMomentFull {
+            fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".to_string(),
+            move_san: "Rh8".to_string(),
+            move_number: 30,
+            side: "white".to_string(),
+            eval_before: 1.5,
+            eval_after: 1.8,
+            eval_drop: -0.3,
+            category: "trap".to_string(),
+            best_move_san: "Rh8".to_string(),
+            best_line: vec!["Kxh8".to_string(), "Qh5+".to_string()],
+            llm_explanation: "Poisoned rook.".to_string(),
+            lc0_eval: Some(SavedLc0Eval {
+                wdl: vec![820, 120, 60],
+                score_cp: Some(210),
+                top_move_san: "Rh8".to_string(),
+                pv_san: vec!["Rh8".to_string(), "Kg7".to_string()],
+            }),
+            bait_move_san: Some("Kxh8".to_string()),
+            refutation_line: Some(vec!["Qh5+".to_string(), "Kg8".to_string(), "Qh7#".to_string()]),
+            refutation_eval: Some(100.0),
+            secondary_category: Some("brilliant".to_string()),
+            move_index: Some(58),
+        };
+
+        let json = serde_json::to_string(&moment).expect("serialize moment");
+        let parsed: CriticalMomentFull = serde_json::from_str(&json).expect("deserialize moment");
+        assert_eq!(parsed, moment);
+
+        // Legacy saved report JSON without optional trap/Lc0 fields still parses cleanly.
+        let legacy_json = r#"{
+            "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+            "moveSan": "Nf3",
+            "moveNumber": 1,
+            "side": "white",
+            "evalBefore": 0.2,
+            "evalAfter": 0.3,
+            "evalDrop": -0.1,
+            "category": "great_move",
+            "bestMoveSan": "Nf3",
+            "bestLine": ["Nf3"],
+            "llmExplanation": "Solid."
+        }"#;
+        let legacy: CriticalMomentFull = serde_json::from_str(legacy_json).expect("parse legacy");
+        assert!(legacy.bait_move_san.is_none());
+        assert!(legacy.lc0_eval.is_none());
+    }
+
+    #[test]
+    fn build_coach_prompt_includes_ground_truth_and_question() {
+        let preamble = build_coach_preamble("white");
+        assert!(preamble.contains("Ground Truth Rules"));
+        assert!(preamble.contains("MUST NOT"));
+
+        let prompt = build_coach_prompt_text(
+            "startpos",
+            "+0.35",
+            "Line #1 (Eval +0.35): e4 e5 Nf3",
+            "white",
+            Some("1. e4 e5"),
+            Some("Why not d4?"),
+            Some(&[CoachTurn {
+                role: "assistant".to_string(),
+                content: "Control the center with Nf3.".to_string(),
+            }]),
+        );
+        assert!(prompt.contains("Recent game moves: 1. e4 e5"));
+        assert!(prompt.contains("Player's question: Why not d4?"));
+        assert!(prompt.contains("Control the center with Nf3."));
+    }
+
+    #[test]
+    fn worker_config_clamps_resources_safely() {
+        let tiny = engine::calculate_worker_config(&engine::SystemResources {
+            logical_cores: 2,
+            total_ram_mb: 256,
+        });
+        assert_eq!(tiny.num_workers, 1);
+        assert_eq!(tiny.threads_per_worker, 1);
+        assert_eq!(tiny.hash_mb_per_worker, 64);
+
+        let mid = engine::calculate_worker_config(&engine::SystemResources {
+            logical_cores: 2,
+            total_ram_mb: 1024,
+        });
+        assert_eq!(mid.hash_mb_per_worker, 102);
+
+        let big = engine::calculate_worker_config(&engine::SystemResources {
+            logical_cores: 16,
+            total_ram_mb: 65536,
+        });
+        assert_eq!(big.threads_per_worker, 2);
+        assert_eq!(big.num_workers, 4);
+        assert_eq!(big.hash_mb_per_worker, 128);
+    }
 }
 

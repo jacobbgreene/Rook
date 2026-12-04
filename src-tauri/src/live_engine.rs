@@ -13,7 +13,7 @@ use shakmaty::fen::Fen;
 use shakmaty::san::San;
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, Position};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -40,6 +40,17 @@ pub struct EngineLineEvent {
 pub struct EngineStatusEvent {
     pub status: String,
     pub fen: Arc<str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveEngineStatus {
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    pub stockfish_path: String,
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -57,8 +68,10 @@ pub enum EngineCommand {
 // Public Handle
 // ═══════════════════════════════════════════════════════════════
 
+#[derive(Clone)]
 pub struct LiveEngineHandle {
     tx: mpsc::Sender<EngineCommand>,
+    status: Arc<Mutex<LiveEngineStatus>>,
 }
 
 impl LiveEngineHandle {
@@ -86,6 +99,23 @@ impl LiveEngineHandle {
     pub fn shutdown(&self) {
         let _ = self.tx.try_send(EngineCommand::Shutdown);
     }
+
+    pub fn status(&self) -> LiveEngineStatus {
+        self.status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+}
+
+fn update_status(
+    status_cell: &Arc<Mutex<LiveEngineStatus>>,
+    state: &str,
+    message: Option<String>,
+) {
+    let mut guard = status_cell.lock().unwrap_or_else(|e| e.into_inner());
+    guard.state = state.to_string();
+    guard.message = message;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -163,19 +193,27 @@ pub(crate) fn uci_pv_to_san(fen: &str, uci_moves: &[String]) -> (Vec<String>, Ve
 
 pub fn spawn_live_engine(app: AppHandle, stockfish_path: String) -> LiveEngineHandle {
     let (tx, rx) = mpsc::channel(32);
+    let status = Arc::new(Mutex::new(LiveEngineStatus {
+        state: "starting".to_string(),
+        message: None,
+        stockfish_path: stockfish_path.clone(),
+    }));
+    let task_status = Arc::clone(&status);
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = live_engine_task(app.clone(), rx, &stockfish_path).await {
+        if let Err(e) = live_engine_task(app.clone(), rx, &stockfish_path, &task_status).await {
             eprintln!("Live engine task failed: {}", e);
+            update_status(&task_status, "error", Some(e.clone()));
             let _ = app.emit(
                 "engine-status",
                 EngineStatusEvent {
                     status: "error".to_string(),
                     fen: Arc::from(""),
+                    message: Some(e),
                 },
             );
         }
     });
-    LiveEngineHandle { tx }
+    LiveEngineHandle { tx, status }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -203,6 +241,7 @@ async fn live_engine_task(
     app: AppHandle,
     mut rx: mpsc::Receiver<EngineCommand>,
     stockfish_path: &str,
+    status_cell: &Arc<Mutex<LiveEngineStatus>>,
 ) -> Result<(), String> {
     let config = live_engine_config();
 
@@ -223,7 +262,6 @@ async fn live_engine_task(
 
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
         const HIGH_PRIORITY_CLASS: u32 = 0x0000_0080;
         cmd.creation_flags(HIGH_PRIORITY_CLASS);
     }
@@ -271,11 +309,13 @@ async fn live_engine_task(
     send(&mut writer, "isready").await?;
     wait_for(&mut reader, "readyok").await?;
 
+    update_status(status_cell, "ready", None);
     let _ = app.emit(
         "engine-status",
         EngineStatusEvent {
             status: "ready".to_string(),
             fen: Arc::from(""),
+            message: None,
         },
     );
 
@@ -305,11 +345,13 @@ async fn live_engine_task(
                     current_fen = Arc::clone(&fen);
                     widened = false;
                     state = State::Searching;
+                    update_status(status_cell, "searching", None);
                     let _ = app.emit(
                         "engine-status",
                         EngineStatusEvent {
                             status: "searching".to_string(),
                             fen,
+                            message: None,
                         },
                     );
                 }
@@ -339,9 +381,11 @@ async fn live_engine_task(
 
                         if line.starts_with("bestmove") {
                             state = State::Idle;
+                            update_status(status_cell, "stopped", None);
                             let _ = app.emit("engine-status", EngineStatusEvent {
                                 status: "stopped".to_string(),
                                 fen: current_fen.clone(),
+                                message: None,
                             });
                         } else if line.starts_with("info depth") && !line.contains("currmove") {
                             if let Some(depth) = extract_u32(&line, " depth ") {
@@ -427,9 +471,11 @@ async fn live_engine_task(
                                         current_fen = Arc::clone(&fen);
                                         widened = false;
                                         state = State::Searching;
+                                        update_status(status_cell, "searching", None);
                                         let _ = app.emit("engine-status", EngineStatusEvent {
                                             status: "searching".to_string(),
                                             fen,
+                                            message: None,
                                         });
                                     } else {
                                         state = State::Idle;
@@ -439,6 +485,7 @@ async fn live_engine_task(
                                     let _ = app.emit("engine-status", EngineStatusEvent {
                                         status: "phase2".to_string(),
                                         fen: current_fen.clone(),
+                                        message: None,
                                     });
                                     send(&mut writer, "setoption name MultiPV value 5").await?;
                                     send(&mut writer, &format!("position fen {}", current_fen)).await?;
@@ -453,16 +500,20 @@ async fn live_engine_task(
                                     current_fen = Arc::from("");
                                     widened = false;
                                     state = State::Idle;
+                                    update_status(status_cell, "ready", None);
                                     let _ = app.emit("engine-status", EngineStatusEvent {
                                         status: "ready".to_string(),
                                         fen: Arc::from(""),
+                                        message: None,
                                     });
                                 }
                                 Some(PendingAction::GoIdle) | None => {
                                     state = State::Idle;
+                                    update_status(status_cell, "stopped", None);
                                     let _ = app.emit("engine-status", EngineStatusEvent {
                                         status: "stopped".to_string(),
                                         fen: current_fen.clone(),
+                                        message: None,
                                     });
                                 }
                             }
@@ -539,4 +590,34 @@ async fn wait_for(
     tokio::time::timeout(std::time::Duration::from_secs(30), wait)
         .await
         .map_err(|_| format!("Stockfish timed out waiting for '{}'", target))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_fen_accepts_legal_and_rejects_malformed() {
+        let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        assert!(validate_fen(start).is_ok());
+        assert!(validate_fen("not a valid fen").is_err());
+        // Missing kings is illegal
+        assert!(validate_fen("8/8/8/8/8/8/8/8 w - - 0 1").is_err());
+    }
+
+    #[test]
+    fn uci_pv_to_san_formats_opening_check_and_mate() {
+        let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let (sans, ucis) = uci_pv_to_san(
+            start,
+            &["e2e4".to_string(), "e7e5".to_string(), "g1f3".to_string()],
+        );
+        assert_eq!(sans, vec!["e4", "e5", "Nf3"]);
+        assert_eq!(ucis, vec!["e2e4", "e7e5", "g1f3"]);
+
+        // Fool's mate delivery produces "#" suffix
+        let before_mate = "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2";
+        let (mate_san, _) = uci_pv_to_san(before_mate, &["d8h4".to_string()]);
+        assert_eq!(mate_san, vec!["Qh4#"]);
+    }
 }
