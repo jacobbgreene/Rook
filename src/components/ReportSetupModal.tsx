@@ -103,7 +103,7 @@ export function ReportSetupModal({
           ))}
         </div>
 
-        <button className="action-button modal-primary-btn" onClick={onAnalyze}>
+        <button className="action-button action-button-primary modal-primary-btn" onClick={onAnalyze}>
           <ReportIcon /> Analyze Game
         </button>
       </PopIn>

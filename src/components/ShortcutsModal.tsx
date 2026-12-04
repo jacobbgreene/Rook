@@ -1,4 +1,4 @@
-// Keyboard shortcut reference.
+// Keyboard shortcut reference modal.
 import { PopIn } from "../animate";
 
 const SHORTCUTS: [string, string][] = [
@@ -8,6 +8,8 @@ const SHORTCUTS: [string, string][] = [
   [".", "Jump to end"],
   ["↓", "Enter suggested best line (report, main line)"],
   ["↑", "Return to main line (report, in variation)"],
+  ["f", "Flip board orientation"],
+  ["Space", "Pause / resume live Stockfish analysis"],
 ];
 
 export function ShortcutsModal({ onClose }: { onClose: () => void }) {
@@ -15,12 +17,16 @@ export function ShortcutsModal({ onClose }: { onClose: () => void }) {
     <div className="api-key-modal-overlay" onClick={onClose}>
       <PopIn
         className="api-key-modal"
-        style={{ maxWidth: "420px" }}
+        style={{ maxWidth: "440px" }}
         onClick={(e) => e.stopPropagation()}
       >
         <h2>
           <span>Keyboard Shortcuts</span>
-          <button className="api-key-modal-close" onClick={onClose}>
+          <button
+            className="api-key-modal-close"
+            onClick={onClose}
+            aria-label="Close shortcuts"
+          >
             ✕
           </button>
         </h2>

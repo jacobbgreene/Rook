@@ -84,8 +84,16 @@ export interface GameAnalysisReport {
 
 export type AnalysisPhase =
   | { phase: "engine"; current: number; total: number; fen?: string }
+  | { phase: "probing"; current: number; total: number; fen?: string }
   | { phase: "lc0"; current: number; total: number; backend?: string }
-  | { phase: "llm"; current: number; total: number; fen?: string }
+  | {
+      phase: "llm";
+      current: number;
+      total: number;
+      fen?: string;
+      moveNumber?: number;
+      moveSan?: string;
+    }
   | { phase: "summary" }
   | { phase: "complete" };
 
@@ -999,7 +1007,7 @@ export async function runFullAnalysis(
         evaluations,
         sfDepth,
         policyByCandidate,
-        (current, total) => onProgress?.({ phase: "engine", current, total }),
+        (current, total) => onProgress?.({ phase: "probing", current, total }),
       );
     } catch (e) {
       console.warn("Trap probe failed, continuing without:", e);
@@ -1066,7 +1074,14 @@ export async function runFullAnalysis(
     throwIfCancelled();
     const m = playerMoments[i];
     // Board follows along: show the moment currently being explained.
-    onProgress?.({ phase: "llm", current: i + 1, total: playerMoments.length, fen: m.fen });
+    onProgress?.({
+      phase: "llm",
+      current: i + 1,
+      total: playerMoments.length,
+      fen: m.fen,
+      moveNumber: m.moveNumber,
+      moveSan: m.moveSan,
+    });
     try {
       const explanation = await invoke<string>("explain_critical_moment", {
         moment: momentToPayload(m),

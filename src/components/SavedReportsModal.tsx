@@ -97,7 +97,7 @@ export function SavedReportsModal({
         </h2>
 
         {reports.length > 0 && (
-          <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
+          <div className="saved-reports-controls">
             <input
               type="text"
               placeholder="Search by name, opening, result..."

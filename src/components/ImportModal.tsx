@@ -56,7 +56,7 @@ export function ImportModal({ onImport, onClose }: ImportModalProps) {
           </div>
         )}
         <button
-          className="action-button modal-primary-btn"
+          className="action-button action-button-primary modal-primary-btn"
           onClick={submit}
           disabled={!input.trim() || busy}
         >

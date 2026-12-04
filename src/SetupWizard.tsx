@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { PopIn } from "./animate";
+import { AgentThinkingIndicator } from "./components/AgentThinking";
 
 interface SetupWizardProps {
   onComplete: () => void;
@@ -16,7 +17,11 @@ interface DownloadProgress {
 export function SetupWizard({ onComplete }: SetupWizardProps) {
   const [selectedMode, setSelectedMode] = useState<"stockfish" | "hybrid">("stockfish");
   const [downloading, setDownloading] = useState(false);
-  const [progress, setProgress] = useState<DownloadProgress>({ stage: "", downloaded: 0, total: 0 });
+  const [progress, setProgress] = useState<DownloadProgress>({
+    stage: "",
+    downloaded: 0,
+    total: 0,
+  });
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -27,9 +32,11 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
       if (!cancelled) {
         setProgress(event.payload);
       }
-    }).then((fn) => {
-      unlisten = fn;
-    });
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
 
     return () => {
       cancelled = true;
@@ -48,7 +55,6 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
       return;
     }
 
-    // Hybrid mode: download Lc0
     setDownloading(true);
     setError(null);
 
@@ -73,52 +79,70 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
   const stageLabel = (stage: string): string => {
     switch (stage) {
-      case "binary": return "Downloading Lc0 engine...";
-      case "weights": return "Downloading neural network...";
-      case "verifying": return "Verifying installation...";
-      default: return "Preparing...";
+      case "binary":
+        return "Downloading Lc0 engine";
+      case "weights":
+        return "Downloading neural network weights";
+      case "verifying":
+        return "Verifying installation";
+      default:
+        return "Preparing Lc0 setup";
     }
   };
 
-  const progressPercent = progress.total > 0
-    ? Math.round((progress.downloaded / progress.total) * 100)
-    : 0;
+  const progressPercent =
+    progress.total > 0
+      ? Math.round((progress.downloaded / progress.total) * 100)
+      : 0;
 
   const formatBytes = (bytes: number): string => {
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)}KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
   if (downloading) {
     return (
       <div className="setup-wizard-overlay">
         <PopIn className="setup-wizard">
-          <h2 className="setup-wizard-title">Setting up Lc0...</h2>
+          <h2 className="setup-wizard-title">Setting up Leela Chess Zero</h2>
+          <p className="setup-wizard-subtitle">
+            Installing optional neural-network analysis
+          </p>
 
-          <div className="download-stage-label">{stageLabel(progress.stage)}</div>
+          <div style={{ textAlign: "left" }}>
+            <AgentThinkingIndicator
+              action={progress.stage === "verifying" ? "analyzing" : "executing"}
+              palette="prism-chrome"
+              variant="card"
+              className="rook-thinking-card"
+              label={stageLabel(progress.stage)}
+              detail={
+                progress.total > 0
+                  ? `${progressPercent}% · ${formatBytes(progress.downloaded)} / ${formatBytes(progress.total)}`
+                  : progress.stage === "verifying"
+                    ? "Validating checksum and weights"
+                    : "Connecting to release server"
+              }
+            />
+          </div>
 
           {progress.total > 0 && (
-            <>
-              <div className="download-progress-bar">
-                <div
-                  className="download-progress-fill"
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
-              <div className="download-progress-text">
-                {progressPercent}% ({formatBytes(progress.downloaded)} / {formatBytes(progress.total)})
-              </div>
-            </>
-          )}
-
-          {progress.stage === "verifying" && (
-            <div className="download-progress-text">Almost done...</div>
+            <div className="download-progress-bar">
+              <div
+                className="download-progress-fill"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
           )}
 
           {error && (
             <div className="setup-error">
               <p>{error}</p>
-              <button className="action-button" onClick={handleContinue} style={{ marginTop: "8px" }}>
+              <button
+                className="action-button action-button-primary"
+                onClick={handleContinue}
+                style={{ marginTop: "10px" }}
+              >
                 Retry
               </button>
             </div>
@@ -139,7 +163,9 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     <div className="setup-wizard-overlay">
       <PopIn className="setup-wizard">
         <h2 className="setup-wizard-title">Welcome to Rook</h2>
-        <p className="setup-wizard-subtitle">Choose your analysis experience:</p>
+        <p className="setup-wizard-subtitle">
+          Choose your local analysis engine setup:
+        </p>
 
         <div className="engine-choice-cards">
           <button
@@ -163,7 +189,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
             <div className="engine-choice-desc">
               Stockfish + Leela (Lc0) human-like strategic insight
             </div>
-            <div className="engine-choice-note">~100MB download</div>
+            <div className="engine-choice-note">~100 MB download</div>
           </button>
         </div>
 
@@ -174,9 +200,8 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
         )}
 
         <button
-          className="action-button"
+          className="action-button action-button-primary modal-primary-btn"
           onClick={handleContinue}
-          style={{ width: "100%", marginTop: "20px", padding: "12px", justifyContent: "center" }}
         >
           Continue
         </button>

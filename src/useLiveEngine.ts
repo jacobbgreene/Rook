@@ -8,9 +8,22 @@ export interface EngineThought {
   multipv: number;
   depth: number;
   score: string;
-  moves: string[];       // SAN from backend
-  rawMoves: string[];    // UCI for board interaction
-  rawFirstMove: string;  // UCI for arrow drawing
+  moves: string[]; // SAN from backend
+  rawMoves: string[]; // UCI for board interaction
+  rawFirstMove: string; // UCI for arrow drawing
+}
+
+export type LiveEngineState =
+  | "starting"
+  | "ready"
+  | "searching"
+  | "stopped"
+  | "error";
+
+interface LiveEngineStatusPayload {
+  state: LiveEngineState;
+  message?: string | null;
+  stockfishPath: string;
 }
 
 interface EngineLineEvent {
@@ -26,6 +39,7 @@ interface EngineLineEvent {
 interface EngineStatusEvent {
   status: string;
   fen: string;
+  message?: string | null;
 }
 
 // ── Hook ──────────────────────────────────────────────────────
@@ -35,7 +49,11 @@ export function useLiveEngine() {
     Record<number, EngineThought>
   >({});
   const [evaluation, setEvaluation] = useState("");
+  const [engineStatus, setEngineStatus] = useState<LiveEngineState>("starting");
+  const [engineError, setEngineError] = useState<string | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
 
+  const isPausedRef = useRef(false);
   const currentFenRef = useRef("");
   const evalDepthRef = useRef(0);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -115,6 +133,9 @@ export function useLiveEngine() {
         clearTimeout(rafHandle.current);
         rafHandle.current = null;
       }
+      if (isPausedRef.current) {
+        return;
+      }
       // Keep the previous position's lines/eval displayed until the new
       // ones stream in — clearing here made the panes vanish on every move.
       replaceOnFlush.current = true;
@@ -127,6 +148,10 @@ export function useLiveEngine() {
   const startAnalysis = useCallback(
     (fen: string) => {
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
+      if (isPausedRef.current) {
+        currentFenRef.current = fen;
+        return;
+      }
       const elapsed = Date.now() - lastFireTime.current;
       if (elapsed >= DEBOUNCE_MS) {
         // Fire immediately — no recent call
@@ -141,17 +166,41 @@ export function useLiveEngine() {
     [fireAnalysis],
   );
 
-  // ── Stop analysis ───────────────────────────────────────────
+  // ── Stop / Pause / Resume ───────────────────────────────────
   const stopAnalysis = useCallback(() => {
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
     invoke("live_engine_stop").catch(() => {});
   }, []);
 
+  const togglePause = useCallback(() => {
+    const nextPaused = !isPausedRef.current;
+    isPausedRef.current = nextPaused;
+    setIsPaused(nextPaused);
+    if (nextPaused) {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+      invoke("live_engine_stop").catch(() => {});
+    } else if (currentFenRef.current) {
+      fireAnalysis(currentFenRef.current);
+    }
+  }, [fireAnalysis]);
+
+  const restartEngine = useCallback(async () => {
+    setEngineStatus("starting");
+    setEngineError(null);
+    try {
+      const status = await invoke<LiveEngineStatusPayload>("restart_live_engine");
+      setEngineStatus(status.state);
+      setEngineError(status.message ?? null);
+      if (currentFenRef.current && !isPausedRef.current) {
+        fireAnalysis(currentFenRef.current);
+      }
+    } catch (e) {
+      setEngineStatus("error");
+      setEngineError(String(e));
+    }
+  }, [fireAnalysis]);
+
   // ── New game (flushes hash tables) ──────────────────────────
-  // Returns the invoke promise so callers can await it — awaiting guarantees
-  // the ucinewgame command lands in the engine's channel BEFORE any
-  // subsequent set_fen (otherwise the two commands race and the freshly
-  // started search can be torn down by a late NewGame).
   const newGame = useCallback(() => {
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
     pendingThoughts.current = {};
@@ -167,65 +216,91 @@ export function useLiveEngine() {
     return invoke("live_engine_new_game").catch(() => {});
   }, []);
 
-  // ── Event listeners ─────────────────────────────────────────
+  // ── Event listeners & initial health probe ──────────────────
   useEffect(() => {
     let lineUnlisten: UnlistenFn | undefined;
     let statusUnlisten: UnlistenFn | undefined;
     let mounted = true;
 
+    // Query initial engine health in case Stockfish failed to spawn before
+    // this listener mounted.
+    invoke<LiveEngineStatusPayload>("get_live_engine_status")
+      .then((status) => {
+        if (!mounted) return;
+        setEngineStatus(status.state);
+        setEngineError(status.message ?? null);
+      })
+      .catch(() => {
+        // Running outside Tauri (e.g. Vite browser preview)
+        if (!mounted) return;
+        setEngineStatus("stopped");
+      });
+
     const setup = async () => {
-      lineUnlisten = await listen<EngineLineEvent>(
-        "engine-line",
-        (event) => {
-          if (!mounted) return;
-          const e = event.payload;
+      try {
+        lineUnlisten = await listen<EngineLineEvent>(
+          "engine-line",
+          (event) => {
+            if (!mounted) return;
+            const e = event.payload;
 
-          // Stale detection: ignore lines for a different position
-          if (e.fen !== currentFenRef.current) return;
+            // Stale detection: ignore lines for a different position
+            if (e.fen !== currentFenRef.current) return;
 
-          const score = formatScore(e.scoreCp, e.scoreMate);
+            const score = formatScore(e.scoreCp, e.scoreMate);
 
-          // Buffer into pending ref — only keep if depth is >= existing
-          const existing = pendingThoughts.current[e.multipv];
-          if (!existing || e.depth >= existing.depth) {
-            pendingThoughts.current[e.multipv] = {
-              multipv: e.multipv,
-              depth: e.depth,
-              score,
-              moves: e.pvSan,
-              rawMoves: e.pvUci,
-              rawFirstMove: e.pvUci[0] || "",
-            };
-          }
+            // Buffer into pending ref — only keep if depth is >= existing
+            const existing = pendingThoughts.current[e.multipv];
+            if (!existing || e.depth >= existing.depth) {
+              pendingThoughts.current[e.multipv] = {
+                multipv: e.multipv,
+                depth: e.depth,
+                score,
+                moves: e.pvSan,
+                rawMoves: e.pvUci,
+                rawFirstMove: e.pvUci[0] || "",
+              };
+            }
 
-          // Update top-level evaluation from line 1
-          if (
-            e.multipv === 1 &&
-            score &&
-            e.depth >= 5 &&
-            e.depth >= evalDepthRef.current
-          ) {
-            evalDepthRef.current = e.depth;
-            pendingEval.current = score;
-          }
+            // Update top-level evaluation from line 1
+            if (
+              e.multipv === 1 &&
+              score &&
+              e.depth >= 5 &&
+              e.depth >= evalDepthRef.current
+            ) {
+              evalDepthRef.current = e.depth;
+              pendingEval.current = score;
+            }
 
-          scheduleFlush();
-        },
-      );
+            scheduleFlush();
+          },
+        );
 
-      statusUnlisten = await listen<EngineStatusEvent>(
-        "engine-status",
-        (event) => {
-          if (!mounted) return;
-          if (event.payload.status === "phase2") {
-            // Fresh widen pass: new lines replace the old ones wholesale
-            // (they restart at lower depth), but keep the old lines on
-            // screen until the replacements arrive.
-            pendingThoughts.current = {};
-            replaceOnFlush.current = true;
-          }
-        },
-      );
+        statusUnlisten = await listen<EngineStatusEvent>(
+          "engine-status",
+          (event) => {
+            if (!mounted) return;
+            const { status, message } = event.payload;
+            if (status === "phase2") {
+              pendingThoughts.current = {};
+              replaceOnFlush.current = true;
+              return;
+            }
+            if (
+              status === "ready" ||
+              status === "searching" ||
+              status === "stopped" ||
+              status === "error"
+            ) {
+              setEngineStatus(status);
+              setEngineError(status === "error" ? (message ?? "Stockfish engine failed to start.") : null);
+            }
+          },
+        );
+      } catch {
+        // Non-Tauri browser preview: ignore Tauri event listener errors
+      }
     };
 
     setup();
@@ -234,7 +309,7 @@ export function useLiveEngine() {
     const onVisibilityChange = () => {
       if (document.hidden) {
         invoke("live_engine_stop").catch(() => {});
-      } else if (currentFenRef.current) {
+      } else if (currentFenRef.current && !isPausedRef.current) {
         invoke("live_engine_set_fen", { fen: currentFenRef.current }).catch(
           () => {},
         );
@@ -268,11 +343,19 @@ export function useLiveEngine() {
     [],
   );
 
+  const currentDepth = engineThoughts[1]?.depth ?? 0;
+
   return {
     engineThoughts,
     evaluation,
+    currentDepth,
+    engineStatus,
+    engineError,
+    isPaused,
     startAnalysis,
     stopAnalysis,
+    togglePause,
+    restartEngine,
     newGame,
     injectEval,
   };

@@ -1,30 +1,36 @@
 // The board column shared by play view and report view:
-// vertical eval bar pinned to the board's exact height, board, toolbar.
-import { memo, useMemo, type ReactNode } from "react";
+// vertical eval bar pinned to the board's exact height, board (with click-to-move
+// & promotion picker), and toolbar.
+import { memo, useMemo, type CSSProperties, type ReactNode } from "react";
 import { Chessboard } from "react-chessboard";
+import { EvalBar } from "./EvalBar";
+import { BoardToolbar } from "./BoardToolbar";
+import { PromotionPicker, type PromotionPiece } from "./PromotionPicker";
+import type { BoardArrow } from "../chessHelpers";
 
 // Memoized so engine-eval updates (which only affect EvalBar) don't
 // re-render the board — react-chessboard v5 re-renders all 64 squares on
 // every render, which causes jank mid-drag.
 const MemoChessboard = memo(Chessboard);
-import { EvalBar } from "./EvalBar";
-import { BoardToolbar } from "./BoardToolbar";
-
-interface Arrow {
-  startSquare: string;
-  endSquare: string;
-  color: string;
-}
 
 interface BoardSectionProps {
   fen: string;
   boardOrientation: "white" | "black";
-  arrows: Arrow[];
-  squareStyles: Record<string, { backgroundColor: string }>;
+  arrows: BoardArrow[];
+  squareStyles: Record<string, CSSProperties>;
   onPieceDrop: (args: {
     sourceSquare: string;
     targetSquare: string | null;
   }) => boolean;
+  onSquareClick?: (args: { square: string }) => void;
+  pendingPromotion?: {
+    from: string;
+    to: string;
+    side: "w" | "b";
+  } | null;
+  onSelectPromotion?: (piece: PromotionPiece) => void;
+  onCancelPromotion?: () => void;
+  statusBadge?: { text: string; isCheckmate: boolean } | null;
   evaluation: string;
   sideToMove: "w" | "b";
   isCheckmate: boolean;
@@ -38,7 +44,10 @@ interface BoardSectionProps {
   onFlip: () => void;
   onImport?: () => void;
   onReset?: () => void;
-  /** Rendered under the toolbar (e.g. the back-to-main-line button). */
+  onCopyFen?: () => Promise<boolean> | boolean;
+  onCopyPgn?: () => Promise<boolean> | boolean;
+  hasMoves?: boolean;
+  /** Rendered under the toolbar (e.g. eval graph or back-to-main-line button). */
   children?: ReactNode;
 }
 
@@ -48,6 +57,11 @@ export function BoardSection({
   arrows,
   squareStyles,
   onPieceDrop,
+  onSquareClick,
+  pendingPromotion,
+  onSelectPromotion,
+  onCancelPromotion,
+  statusBadge,
   evaluation,
   sideToMove,
   isCheckmate,
@@ -61,21 +75,26 @@ export function BoardSection({
   onFlip,
   onImport,
   onReset,
+  onCopyFen,
+  onCopyPgn,
+  hasMoves,
   children,
 }: BoardSectionProps) {
-  // Stable identity across renders: MemoChessboard only re-renders when one
-  // of these inputs actually changes (not on every engine eval flush).
   const options = useMemo(
     () => ({
       position: fen,
       onPieceDrop,
+      onSquareClick,
       arrows,
       boardOrientation,
       animationDurationInMs: 120,
       squareStyles,
+      darkSquareStyle: { backgroundColor: "#54667a" },
+      lightSquareStyle: { backgroundColor: "#d7dfe8" },
     }),
-    [fen, onPieceDrop, arrows, boardOrientation, squareStyles],
+    [fen, onPieceDrop, onSquareClick, arrows, boardOrientation, squareStyles],
   );
+
   return (
     <div className="board-col">
       <div className="board-row">
@@ -88,6 +107,21 @@ export function BoardSection({
         />
         <div className="board-wrap">
           <MemoChessboard options={options} />
+          {statusBadge && (
+            <div
+              className={`board-status-badge${statusBadge.isCheckmate ? " is-checkmate" : ""}`}
+              role="status"
+            >
+              {statusBadge.text}
+            </div>
+          )}
+          {pendingPromotion && onSelectPromotion && onCancelPromotion && (
+            <PromotionPicker
+              side={pendingPromotion.side}
+              onSelect={onSelectPromotion}
+              onCancel={onCancelPromotion}
+            />
+          )}
         </div>
       </div>
       <BoardToolbar
@@ -100,6 +134,9 @@ export function BoardSection({
         onFlip={onFlip}
         onImport={onImport}
         onReset={onReset}
+        onCopyFen={onCopyFen}
+        onCopyPgn={onCopyPgn}
+        hasMoves={hasMoves}
       />
       {children}
     </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { Chess } from "chess.js";
+import { Chess, type Square } from "chess.js";
 import { invoke } from "@tauri-apps/api/core";
 import {
   runFullAnalysis,
@@ -11,20 +11,28 @@ import {
   determineGameResult,
   ANALYSIS_CANCELLED,
   moveInfoAt,
-  uciToSan,
   PositionEval,
 } from "./gameAnalysis";
-import { useLiveEngine } from "./useLiveEngine";
-import { SetupWizard } from "./SetupWizard";
-import ReactMarkdown from "react-markdown";
-import { stripLatex } from "./utils";
 import {
-  CoachIcon,
-  ReportIcon,
-  SettingsIcon,
-  HelpIcon,
-} from "./icons";
+  EMPTY_ARROWS,
+  buildExportPgn,
+  buildPgn,
+  buildVariationEvals,
+  computeBestMoveArrows,
+  computeSquareStyles,
+  getGameStatusBadge,
+  isPromotionMove,
+  positionEvalToThoughts,
+  reconstructSansFromHistory,
+  type BoardArrow,
+} from "./chessHelpers";
+import { useLiveEngine, type EngineThought } from "./useLiveEngine";
+import { SetupWizard } from "./SetupWizard";
+import { LibraryIcon, ReportIcon } from "./icons";
+import { AppHeader } from "./components/AppHeader";
 import { BoardSection } from "./components/BoardSection";
+import { ExplorerPane } from "./components/ExplorerPane";
+import { CoachPane, type CoachMessage } from "./components/CoachPane";
 import { MovesPanel } from "./components/MovesPanel";
 import { ImportModal } from "./components/ImportModal";
 import {
@@ -37,38 +45,56 @@ import { ReportSetupModal } from "./components/ReportSetupModal";
 import { SavedReportsModal } from "./components/SavedReportsModal";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { ReportView } from "./components/ReportView";
+import type { PromotionPiece } from "./components/PromotionPicker";
+import type { ClassifiedMomentPreview } from "./components/AnalysisProgressCard";
 import "./App.css";
 
-interface Arrow {
-  startSquare: string;
-  endSquare: string;
-  color: string;
+async function copyToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-// Shared empty array so the board's `arrows` prop keeps a stable identity
-// on the starting position (avoids re-rendering all squares per frame).
-const EMPTY_ARROWS: Arrow[] = [];
-
 function App() {
-  const [game, setGame] = useState(new Chess());
-  const [gameHistory, setGameHistory] = useState<string[]>([new Chess().fen()]);
+  const [game, setGame] = useState(() => new Chess());
+  const [gameHistory, setGameHistory] = useState<string[]>(() => [
+    new Chess().fen(),
+  ]);
   const [gameSanList, setGameSanList] = useState<string[]>([]);
   const [currentMoveIndex, setCurrentMoveIndex] = useState(0);
   const [boardOrientation, setBoardOrientation] = useState<"white" | "black">(
     "white",
   );
+  const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<{
+    from: string;
+    to: string;
+    side: "w" | "b";
+  } | null>(null);
+  const [showArrows, setShowArrows] = useState(true);
+  const [engineBannerDismissed, setEngineBannerDismissed] = useState(false);
 
   const {
     engineThoughts,
     evaluation,
+    currentDepth,
+    engineStatus,
+    engineError,
+    isPaused,
     startAnalysis,
     stopAnalysis,
+    togglePause,
+    restartEngine,
     newGame: resetEngine,
     injectEval,
   } = useLiveEngine();
-  const [coachMessage, setCoachMessage] = useState("");
+
+  const [coachMessages, setCoachMessages] = useState<CoachMessage[]>([]);
   const [isCoachLoading, setIsCoachLoading] = useState(false);
-  // The Explorer tab (engine lines) is the default view.
   const [activeTab, setActiveTab] = useState<
     "strategize" | "analysis" | "report"
   >("analysis");
@@ -82,11 +108,12 @@ function App() {
   // Post-game report state
   const [postGameReport, setPostGameReport] =
     useState<GameAnalysisReport | null>(null);
+  const [reportEvaluations, setReportEvaluationsState] = useState<
+    PositionEval[] | null
+  >(null);
   const [isPostGameLoading, setIsPostGameLoading] = useState(false);
-  // Moments classified during the current report run — drives the little
-  // "Trap!"/"Blunder" toasts by the eval bar while analysis runs.
   const [classifiedMoments, setClassifiedMoments] = useState<
-    { moveNumber: number; side: string; category: string; moveSan: string; fen: string }[]
+    ClassifiedMomentPreview[]
   >([]);
   const [analysisProgress, setAnalysisProgress] =
     useState<AnalysisPhase | null>(null);
@@ -101,56 +128,36 @@ function App() {
   const [detailedReport, setDetailedReport] = useState(true);
   const [includeOpportunities, setIncludeOpportunities] = useState(false);
   const [pgnResult, setPgnResult] = useState<string | undefined>(undefined);
-  // Player names from PGN headers (White/Black tags), used for report titles.
   const [playerNames, setPlayerNames] = useState<{
     white?: string;
     black?: string;
   }>({});
-  // PGN Termination header (e.g. "rdinho73 won by resignation") — ground
-  // truth for how the game ended, fed to the summary prompt.
   const [pgnTermination, setPgnTermination] = useState<string | undefined>(
     undefined,
   );
 
-  // Refs that always reflect the latest values — prevents stale closures
-  // in handlePositionChange from starting the live engine after async gaps.
-  // Updated eagerly (before React re-renders) via wrapper setters below.
+  // Refs synced eagerly before React re-renders to avoid stale closures in async gaps
   const reportEvalsRef = useRef<PositionEval[] | null>(null);
   const mainLineRef = useRef<string[] | null>(null);
   const mainLineSansRef = useRef<string[] | null>(null);
   const mainLineIndexRef = useRef<Map<string, number> | null>(null);
   const activeTabRef = useRef<string>("analysis");
   const variationEvalsRef = useRef(
-    new Map<
-      string,
-      {
-        score: string;
-        thoughts: Record<number, import("./useLiveEngine").EngineThought>;
-      }
-    >(),
+    new Map<string, { score: string; thoughts: Record<number, EngineThought> }>(),
   );
   const variationReturnIdxRef = useRef<number | null>(null);
-
-  // Bumped whenever a report run starts or is dismissed, so a stale async
-  // analysis can't write its results into a newer/closed report session.
   const reportGenRef = useRef(0);
   const analysisCancelledRef = useRef(false);
 
-  // Abort an in-progress report: stop the orchestration loop, signal the
-  // backend engine pool, and reset to the default startup view.
-  const cancelReportGeneration = () => {
-    analysisCancelledRef.current = true;
-    reportGenRef.current++; // invalidate the in-flight run
-    invoke("cancel_analysis").catch(() => {});
-    setIsPostGameLoading(false);
-    setAnalysisProgress(null);
-    void resetBoard();
-  };
-
   const setReportEvaluations = (v: PositionEval[] | null) => {
     reportEvalsRef.current = v;
+    setReportEvaluationsState(v);
   };
-  const setMainLineHistoryTracked = (v: string[] | null, sans?: string[] | null) => {
+
+  const setMainLineHistoryTracked = (
+    v: string[] | null,
+    sans?: string[] | null,
+  ) => {
     mainLineRef.current = v;
     mainLineSansRef.current = sans ?? null;
     if (v) {
@@ -162,16 +169,15 @@ function App() {
     }
     setMainLineHistory(v);
   };
+
   const setActiveTabTracked = (v: "strategize" | "analysis" | "report") => {
     activeTabRef.current = v;
     setActiveTab(v);
   };
 
-  // App config for engine mode
+  // App config & saved reports
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
   const [configLoaded, setConfigLoaded] = useState(false);
-
-  // Save/load report state
   const [savedReportId, setSavedReportId] = useState<string | null>(null);
   const [savedReportMeta, setSavedReportMeta] =
     useState<SavedReportMeta | null>(null);
@@ -184,8 +190,8 @@ function App() {
     try {
       const status = await invoke<ApiKeyStatus>("get_api_keys");
       setApiKeyStatus(status);
-    } catch (e) {
-      console.error("Failed to load API keys:", e);
+    } catch {
+      // Outside Tauri runtime (e.g. Vite browser preview)
     }
   };
 
@@ -218,11 +224,10 @@ function App() {
 
   const handleToggleEngineMode = async () => {
     try {
-      if (appConfig?.engineMode === "hybrid") {
-        await invoke("set_engine_mode", { mode: "stockfish_only" });
-      } else {
-        await invoke("set_engine_mode", { mode: "hybrid" });
-      }
+      await invoke("set_engine_mode", {
+        mode:
+          appConfig?.engineMode === "hybrid" ? "stockfish_only" : "hybrid",
+      });
       const config = await invoke<AppConfig>("get_app_config");
       setAppConfig(config);
     } catch (e) {
@@ -238,7 +243,6 @@ function App() {
     includeOpportunities,
   };
 
-  // Apply + persist report settings (shared by Settings and Report Setup).
   const updateReportSettings = (s: ReportSettings) => {
     setAnalysisDepth(s.analysisDepth);
     setIncludeGreatMoves(s.includeGreatMoves);
@@ -260,7 +264,6 @@ function App() {
       .then((config) => {
         setAppConfig(config);
         setConfigLoaded(true);
-        // Restore persistent report settings
         if (config.analysisDepth) setAnalysisDepth(config.analysisDepth);
         setIncludeGreatMoves(config.includeGreatMoves ?? false);
         setDetailedReport(config.detailedReport ?? true);
@@ -270,7 +273,14 @@ function App() {
       .catch(() => setConfigLoaded(true));
   }, []);
 
-  // Auto-detect saved report for current game
+  // Re-open the Stockfish banner if a fresh engine error occurs
+  useEffect(() => {
+    if (engineStatus === "error") {
+      setEngineBannerDismissed(false);
+    }
+  }, [engineStatus]);
+
+  // Auto-detect saved report for current game (backed by in-memory index in Rust)
   useEffect(() => {
     if (gameHistory.length <= 1) {
       setSavedReportMeta(null);
@@ -282,42 +292,10 @@ function App() {
       .catch(() => setSavedReportMeta(null));
   }, [gameHistory]);
 
-  // Convert a stored PositionEval + FEN into display-ready EngineThought records.
-  const positionEvalToThoughts = (
-    ev: PositionEval,
-    fen: string,
-  ): Record<number, import("./useLiveEngine").EngineThought> => {
-    const thoughts: Record<number, import("./useLiveEngine").EngineThought> =
-      {};
-    const formatSc = (line: {
-      scoreCp: number | null;
-      scoreMate: number | null;
-    }) =>
-      line.scoreMate !== null
-        ? `M${line.scoreMate}`
-        : line.scoreCp !== null
-          ? (line.scoreCp / 100).toFixed(2)
-          : "";
-
-    for (let i = 0; i < ev.topLines.length; i++) {
-      const line = ev.topLines[i];
-      thoughts[i + 1] = {
-        multipv: i + 1,
-        depth: analysisDepth, // nominal — reflects the configured report depth
-        score: formatSc(line),
-        moves: uciToSan(fen, line.pv),
-        rawMoves: line.pv,
-        rawFirstMove: line.pv[0] || "",
-      };
-    }
-    return thoughts;
-  };
-
-  // Wrap startAnalysis to also clear coach message and handle game-over.
-  // Callers that already have a Chess instance should pass gameOver directly
-  // to avoid constructing a throwaway Chess object in the hot path.
   const handlePositionChange = (fen: string, gameOver?: boolean) => {
-    setCoachMessage("");
+    setCoachMessages([]);
+    setSelectedSquare(null);
+    setPendingPromotion(null);
     const isOver = gameOver ?? new Chess(fen).isGameOver();
 
     if (isOver) {
@@ -325,9 +303,6 @@ function App() {
       return;
     }
 
-    // When browsing a report on the main line, use stored evaluations
-    // instead of running the live engine redundantly.
-    // Uses refs to avoid stale closure reads after async gaps.
     const evals = reportEvalsRef.current;
     const mainLineIndex = mainLineIndexRef.current;
     if (activeTabRef.current === "report" && evals && mainLineIndex) {
@@ -340,13 +315,11 @@ function App() {
             : ev.scoreCp !== null
               ? (ev.scoreCp / 100).toFixed(2)
               : "";
-        injectEval(score, positionEvalToThoughts(ev, fen));
+        injectEval(score, positionEvalToThoughts(ev, fen, analysisDepth));
         return;
       }
     }
 
-    // When browsing a best-line variation, use precomputed evals from the PV
-    // instead of running the live engine.
     const varEval = variationEvalsRef.current.get(fen);
     if (varEval) {
       injectEval(varEval.score, varEval.thoughts);
@@ -356,16 +329,31 @@ function App() {
     startAnalysis(fen);
   };
 
-  // Start analyzing the initial position on mount
+  // Start analyzing initial position on mount
   useEffect(() => {
     startAnalysis(new Chess().fen());
   }, []);
 
-  const askCoach = async () => {
+  const askCoach = async (question?: string) => {
     if (isCoachLoading) return;
-    setIsCoachLoading(true);
-    setCoachMessage("");
+    const trimmedQuestion = question?.trim() || undefined;
+    const priorHistory = coachMessages
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => ({ role: m.role, content: m.content }));
 
+    if (trimmedQuestion) {
+      setCoachMessages((prev) => [
+        ...prev,
+        { id: `u-${Date.now()}`, role: "user", content: trimmedQuestion },
+      ]);
+    } else {
+      // Fresh "Strategize" run replaces previous one-shot overview if empty
+      setCoachMessages((prev) =>
+        prev.filter((m) => m.role !== "error"),
+      );
+    }
+
+    setIsCoachLoading(true);
     try {
       const top3Lines = Object.values(engineThoughts)
         .sort((a, b) => a.multipv - b.multipv)
@@ -375,68 +363,52 @@ function App() {
         )
         .join("\n");
 
+      const recentMoves =
+        gameSanList.length > 0
+          ? buildPgn(
+              gameSanList.slice(Math.max(0, currentMoveIndex - 12), currentMoveIndex),
+              gameHistory[Math.max(0, currentMoveIndex - 12)],
+            )
+          : undefined;
+
       const response = await invoke<string>("explain_move", {
         fen: game.fen(),
-        evaluation: evaluation,
+        evaluation: evaluation || "0.00",
         topLines: top3Lines || "Engine still analyzing...",
         perspective: boardOrientation,
+        recentMoves: recentMoves ?? null,
+        question: trimmedQuestion ?? null,
+        history: priorHistory.length > 0 ? priorHistory : null,
       });
-      setCoachMessage(response);
+
+      setCoachMessages((prev) => [
+        ...prev,
+        { id: `a-${Date.now()}`, role: "assistant", content: response },
+      ]);
     } catch (error) {
-      setCoachMessage(`Error calling AI Coach: ${error}`);
+      setCoachMessages((prev) => [
+        ...prev,
+        {
+          id: `e-${Date.now()}`,
+          role: "error",
+          content: `Could not reach AI Coach: ${error}`,
+          retryQuestion: trimmedQuestion,
+        },
+      ]);
     } finally {
       setIsCoachLoading(false);
     }
   };
 
-  // Reconstruct SAN moves from a FEN history. Only used for on-demand
-  // operations (deep analysis, report save) — NOT on every move.
-  const reconstructSansFromHistory = (
-    fens: string[],
-    endIndex?: number,
-  ): string[] => {
-    const limit = endIndex ?? fens.length - 1;
-    const sanMoves: string[] = [];
-    for (let i = 0; i < limit; i++) {
-      const tempGame = new Chess(fens[i]);
-      const toFen = fens[i + 1];
-      for (const san of tempGame.moves()) {
-        tempGame.move(san);
-        if (tempGame.fen() === toFen) {
-          sanMoves.push(san);
-          break;
-        }
-        tempGame.undo();
-      }
-    }
-    return sanMoves;
+  const cancelReportGeneration = () => {
+    analysisCancelledRef.current = true;
+    reportGenRef.current++;
+    invoke("cancel_analysis").catch(() => {});
+    setIsPostGameLoading(false);
+    setAnalysisProgress(null);
+    void resetBoard();
   };
 
-  const buildPgn = (sanMoves: string[], startFen?: string): string => {
-    // Derive the starting side/fullmove from the initial position so games
-    // imported from a custom FEN are numbered correctly.
-    let startMove = 1;
-    let blackFirst = false;
-    if (startFen) {
-      const parts = startFen.split(" ");
-      startMove = parseInt(parts[5], 10) || 1;
-      blackFirst = parts[1] === "b";
-    }
-    let pgn = "";
-    for (let i = 0; i < sanMoves.length; i++) {
-      const plyOffset = blackFirst ? i + 1 : i;
-      if (plyOffset % 2 === 0) {
-        pgn += `${startMove + Math.floor(plyOffset / 2)}. `;
-      } else if (i === 0) {
-        pgn += `${startMove}... `;
-      }
-      pgn += sanMoves[i] + " ";
-    }
-    return pgn.trim();
-  };
-
-  // Runs the full analysis pipeline.  By default it analyses the current
-  // game; pass `override` to regenerate a previously saved report.
   const requestPostGameReport = async (override?: {
     history: string[];
     sanList: string[];
@@ -445,19 +417,12 @@ function App() {
     pgnTermination?: string;
   }) => {
     if (isPostGameLoading) return;
-    // If a report is active, the board may be showing a variation — always
-    // analyse the recorded main line, not whatever line is on screen.
-    const history =
-      override?.history ?? mainLineRef.current ?? gameHistory;
-    const sanList =
-      override?.sanList ?? mainLineSansRef.current ?? gameSanList;
+    const history = override?.history ?? mainLineRef.current ?? gameHistory;
+    const sanList = override?.sanList ?? mainLineSansRef.current ?? gameSanList;
     const perspective = override?.perspective ?? reportPerspective;
     let pgnRes = override?.pgnResult ?? pgnResult;
     let termination = override?.pgnTermination ?? pgnTermination;
 
-    // Safety net: if no result is in scope (e.g. app restarted since the
-    // PGN import), inherit it from an existing saved report of this game.
-    // Without this, a resignation/timeout silently degrades to "unknown".
     if (!pgnRes || !termination) {
       const existingMeta = await invoke<SavedReportMeta | null>(
         "check_report_exists",
@@ -482,7 +447,6 @@ function App() {
     setSavedReportId(null);
     setMainLineHistoryTracked([...history], [...sanList]);
     if (override) {
-      // Regenerating a saved report — load its game onto the board.
       setGameHistory(history);
       setGameSanList(sanList);
       setReportPerspective(perspective);
@@ -500,7 +464,6 @@ function App() {
         history,
         perspective,
         (phase) => {
-          // Ignore progress from a superseded/closed report run
           if (gen === reportGenRef.current) setAnalysisProgress(phase);
         },
         analysisDepth,
@@ -524,7 +487,6 @@ function App() {
           );
         },
       );
-      // The report was closed or re-started while analysing — discard.
       if (gen !== reportGenRef.current) return;
       setPostGameReport(report);
       setReportEvaluations(evaluations);
@@ -534,8 +496,6 @@ function App() {
         handlePositionChange(history[1]);
       }
 
-      // Auto-save the report. Replace any previously saved report for this
-      // same game instead of accumulating duplicates in the library.
       const gameHash = computeGameHash(history);
       const existing = await invoke<SavedReportMeta | null>(
         "check_report_exists",
@@ -582,8 +542,6 @@ function App() {
         blackPlayer: playerNames.black ?? null,
       });
     } catch (error) {
-      // A user-initiated cancel isn't a failure — cancelReportGeneration
-      // already reset the UI.
       const cancelled =
         analysisCancelledRef.current ||
         String(error).includes(ANALYSIS_CANCELLED);
@@ -606,7 +564,6 @@ function App() {
     try {
       const result = gameCopy.move(move);
       if (result) {
-        // Check if this move matches the first move of a best line suggestion
         const currentFen = game.fen();
         if (postGameReport && activeTab === "report") {
           const matchingMoment = postGameReport.criticalMoments.find(
@@ -623,6 +580,8 @@ function App() {
 
         const newFen = gameCopy.fen();
         const isOver = gameCopy.isGameOver();
+        setSelectedSquare(null);
+        setPendingPromotion(null);
         setGame(gameCopy);
         const newHistory = [
           ...gameHistory.slice(0, currentMoveIndex + 1),
@@ -631,14 +590,22 @@ function App() {
         setGameHistory(newHistory);
         setGameSanList([...gameSanList.slice(0, currentMoveIndex), result.san]);
         setCurrentMoveIndex(newHistory.length - 1);
-        // Defer engine IPC so the board renders the drop immediately
         setTimeout(() => handlePositionChange(newFen, isOver), 0);
         return true;
       }
-    } catch (e) {
+    } catch {
       return false;
     }
     return false;
+  }
+
+  function tryMoveOrPromote(from: string, to: string): boolean {
+    if (isPromotionMove(game.fen(), from, to)) {
+      setPendingPromotion({ from, to, side: game.turn() });
+      setSelectedSquare(null);
+      return false;
+    }
+    return makeAMove({ from, to });
   }
 
   function onDrop({
@@ -648,23 +615,57 @@ function App() {
     sourceSquare: string;
     targetSquare: string | null;
   }) {
-    if (!targetSquare) return false;
-    const move = makeAMove({
-      from: sourceSquare,
-      to: targetSquare,
-      promotion: "q",
-    });
-    return move;
+    if (!targetSquare || sourceSquare === targetSquare) return false;
+    return tryMoveOrPromote(sourceSquare, targetSquare);
   }
 
-  // Stable callback identity for the board: onDrop closes over fresh state
-  // every render, so route through a ref. Without this, MemoChessboard
-  // re-renders (all 64 squares) on every engine eval flush.
+  function onSquareClick({ square }: { square: string }) {
+    if (isPostGameLoading) return;
+    const chess = new Chess(game.fen());
+    if (selectedSquare) {
+      if (selectedSquare === square) {
+        setSelectedSquare(null);
+        return;
+      }
+      const legal = chess.moves({
+        square: selectedSquare as Square,
+        verbose: true,
+      });
+      if (legal.some((m) => m.to === square)) {
+        tryMoveOrPromote(selectedSquare, square);
+        return;
+      }
+    }
+    const piece = chess.get(square as Square);
+    if (piece && piece.color === chess.turn()) {
+      setSelectedSquare(square);
+    } else {
+      setSelectedSquare(null);
+    }
+  }
+
+  const handleSelectPromotion = (piece: PromotionPiece) => {
+    if (!pendingPromotion) return;
+    makeAMove({
+      from: pendingPromotion.from,
+      to: pendingPromotion.to,
+      promotion: piece,
+    });
+  };
+
+  // Stable callback identities so MemoChessboard never churns on 10 Hz engine flushes
   const onDropRef = useRef(onDrop);
   onDropRef.current = onDrop;
   const stableOnDrop = useCallback(
     (args: { sourceSquare: string; targetSquare: string | null }) =>
       onDropRef.current(args),
+    [],
+  );
+
+  const onSquareClickRef = useRef(onSquareClick);
+  onSquareClickRef.current = onSquareClick;
+  const stableOnSquareClick = useCallback(
+    (args: { square: string }) => onSquareClickRef.current(args),
     [],
   );
 
@@ -699,9 +700,6 @@ function App() {
 
   const resetBoard = async () => {
     const newGame = new Chess();
-    // Clear report state first — the tracked setters update their refs
-    // synchronously, so handlePositionChange below can't pick up stale
-    // report evals for the fresh position.
     setActiveTabTracked("analysis");
     setPostGameReport(null);
     setMainLineHistoryTracked(null);
@@ -714,18 +712,17 @@ function App() {
     setPgnTermination(undefined);
     variationEvalsRef.current.clear();
     variationReturnIdxRef.current = null;
+    setSelectedSquare(null);
+    setPendingPromotion(null);
     setGame(newGame);
     setGameHistory([newGame.fen()]);
     setGameSanList([]);
     setCurrentMoveIndex(0);
     setBoardOrientation("white");
-    // Await the engine reset so ucinewgame lands before the next set_fen.
     await resetEngine();
     handlePositionChange(newGame.fen());
   };
 
-  // Import handler for the ImportModal — parses FEN or PGN, applies it,
-  // and returns feedback text to display inside the modal.
   const handleImportInput = async (
     input: string,
   ): Promise<{ ok: boolean; text: string } | null> => {
@@ -739,8 +736,8 @@ function App() {
     try {
       newGame.load(trimmed);
       loaded = true;
-    } catch (e) {
-      // Not a valid FEN, ignore and try PGN
+    } catch {
+      // Not a valid FEN; try PGN next
     }
 
     if (!loaded) {
@@ -748,7 +745,7 @@ function App() {
         newGame.loadPgn(trimmed);
         loaded = true;
         isPgn = true;
-      } catch (e) {
+      } catch {
         // Not a valid PGN either
       }
     }
@@ -759,8 +756,6 @@ function App() {
 
     let feedbackText: string;
     if (isPgn) {
-      // Extract PGN Result header (e.g. "1-0", "0-1", "1/2-1/2") and
-      // player names for report titles.
       const headers = newGame.header();
       setPgnResult(headers.Result || undefined);
       setPgnTermination(headers.Termination || undefined);
@@ -769,9 +764,6 @@ function App() {
         black: headers.Black ?? undefined,
       });
 
-      // Reconstruct the full timeline history if a PGN was imported.
-      // Respect SetUp/FEN headers: games starting from a custom position
-      // must be replayed from that position, not the standard startpos.
       const startFen =
         headers.SetUp === "1" && headers.FEN ? headers.FEN : undefined;
       const moves = newGame.history();
@@ -788,7 +780,6 @@ function App() {
       setCurrentMoveIndex(fens.length - 1);
       feedbackText = `Game imported — ${moves.length} move${moves.length === 1 ? "" : "s"}`;
     } else {
-      // It was a single FEN position
       setPgnResult(undefined);
       setPgnTermination(undefined);
       setPlayerNames({});
@@ -798,9 +789,6 @@ function App() {
       feedbackText = `Position imported — ${newGame.turn() === "w" ? "White" : "Black"} to move`;
     }
 
-    // Clear report state FIRST (the tracked setters update their refs
-    // synchronously), so handlePositionChange can't inject stale report
-    // evals for the imported position.
     setActiveTabTracked("analysis");
     setPostGameReport(null);
     setMainLineHistoryTracked(null);
@@ -808,7 +796,6 @@ function App() {
     setShowReportSetup(false);
     setSavedReportId(null);
     setSavedReportMeta(null);
-    // Await the engine reset so ucinewgame lands before the next set_fen.
     await resetEngine();
     handlePositionChange(newGame.fen());
     setGame(newGame);
@@ -822,7 +809,7 @@ function App() {
     const baseSans = gameSanList.slice(0, currentMoveIndex);
     try {
       gameCopy.load(currentFen);
-    } catch (e) {
+    } catch {
       return;
     }
 
@@ -843,7 +830,7 @@ function App() {
         } else {
           break;
         }
-      } catch (e) {
+      } catch {
         break;
       }
     }
@@ -857,13 +844,21 @@ function App() {
     }
   };
 
+  const isExploringVariation = useMemo(() => {
+    if (activeTab !== "report" || mainLineHistory === null) return false;
+    if (gameHistory === mainLineHistory) return false;
+    if (gameHistory.length !== mainLineHistory.length) return true;
+    for (let i = 0; i < gameHistory.length; i++) {
+      if (gameHistory[i] !== mainLineHistory[i]) return true;
+    }
+    return false;
+  }, [activeTab, mainLineHistory, gameHistory]);
+
   const playBestLine = (
     fen: string,
     sanMoves: string[],
     targetIndex: number,
   ) => {
-    // Only record the return point when entering from the main line — a
-    // second hop while already inside a variation must not overwrite it.
     if (!isExploringVariation) {
       variationReturnIdxRef.current = currentMoveIndex;
     }
@@ -878,7 +873,6 @@ function App() {
       historyIndex >= 0 ? historyIndex : gameSanList.length,
     );
 
-    // Play ALL moves in the best line so Forward/Back can step through them
     const fullGame = new Chess(fen);
     const newHistory = [...baseHistory];
     const newSans = [...baseSans];
@@ -896,95 +890,15 @@ function App() {
       }
     }
 
-    // Precompute evals for variation positions from the source PV.
-    // Only valid when the variation actually FOLLOWS the engine's PV — for
-    // trap lines (bait → refutation) it diverges, so we skip precomputation
-    // and let the live engine analyse those positions instead.
-    variationEvalsRef.current = new Map();
-    const srcEvals = reportEvalsRef.current;
-    const srcIndex = mainLineIndexRef.current;
-    if (srcEvals && srcIndex) {
-      const srcIdx = srcIndex.get(fen) ?? -1;
-      if (srcIdx >= 0 && srcEvals[srcIdx]) {
-        const topLine = srcEvals[srcIdx].topLines[0];
-        const lineFollowsPv =
-          !!topLine?.pv.length &&
-          uciToSan(fen, [topLine.pv[0]])[0] === sanMoves[0];
-        if (topLine && lineFollowsPv) {
-          const walker = new Chess(fen);
-          for (let d = 0; d < sanMoves.length; d++) {
-            try {
-              walker.move(sanMoves[d]);
-            } catch {
-              break;
-            }
-            const posFen = walker.fen();
-            const p = d + 1; // plies played from the root position
-            const signedCp =
-              topLine.scoreCp !== null
-                ? (p % 2 === 1 ? -topLine.scoreCp : topLine.scoreCp)
-                : null;
-            // Mate distance shrinks as the forced line plays out: UCI
-            // "mate N" means mate in 2N-1 plies, so after p plies the
-            // remaining distance is floor((2N - p) / 2).
-            const signedMate =
-              topLine.scoreMate !== null
-                ? (() => {
-                    const n = topLine.scoreMate!;
-                    const mag = Math.max(
-                      1,
-                      Math.floor((2 * Math.abs(n) - p) / 2),
-                    );
-                    const signed = Math.sign(n) * mag;
-                    return p % 2 === 1 ? -signed : signed;
-                  })()
-                : null;
-            const score =
-              signedMate !== null
-                ? `M${signedMate}`
-                : signedCp !== null
-                  ? (signedCp / 100).toFixed(2)
-                  : "";
-            const remainingPv = topLine.pv.slice(d + 1);
-            const pvWalker = new Chess(posFen);
-            const pvSan: string[] = [];
-            const pvUci: string[] = [];
-            for (const uci of remainingPv) {
-              if (uci.length < 4) break;
-              try {
-                const r = pvWalker.move({
-                  from: uci.slice(0, 2),
-                  to: uci.slice(2, 4),
-                  promotion: uci.length >= 5 ? uci[4] : undefined,
-                });
-                if (r) {
-                  pvSan.push(r.san);
-                  pvUci.push(uci);
-                } else break;
-              } catch {
-                break;
-              }
-            }
-            variationEvalsRef.current.set(posFen, {
-              score,
-              thoughts: {
-                1: {
-                  multipv: 1,
-                  depth: analysisDepth,
-                  score,
-                  moves: pvSan,
-                  rawMoves: pvUci,
-                  rawFirstMove: pvUci[0] || "",
-                },
-              },
-            });
-          }
-        }
-      }
-    }
+    variationEvalsRef.current = buildVariationEvals(
+      fen,
+      sanMoves,
+      reportEvalsRef.current,
+      mainLineIndexRef.current,
+      analysisDepth,
+    );
 
     if (newHistory.length > baseHistory.length) {
-      // Navigate to the clicked move, not the end
       const navIndex = baseHistory.length + targetIndex;
       const clampedIndex = Math.min(navIndex, newHistory.length - 1);
       const navGame = new Chess(newHistory[clampedIndex]);
@@ -996,193 +910,115 @@ function App() {
     }
   };
 
-  const parseScore = (s: string): number => {
-    if (s.startsWith("M")) {
-      const n = parseInt(s.slice(1), 10);
-      return n < 0 ? -100 : 100;
-    }
-    return parseFloat(s) || 0;
-  };
+  // Clickable move chips inside Coach replies: play if legal from current
+  // board, or follow a matching Stockfish line!
+  const normSan = (s: string) => s.replace(/[+#?!]+$/, "").replace(/0/g, "O");
 
-  const bestMoveArrows = useMemo(() => Object.values(engineThoughts)
-    .sort((a, b) => a.multipv - b.multipv)
-    .slice(0, 5)
-    .reduce<Arrow[]>((arrows, thought) => {
-      const move = thought.rawFirstMove;
-      if (!move || move.length < 4) return arrows;
-      const startSquare = move.slice(0, 2);
-      const endSquare = move.slice(2, 4);
-      // Skip if an arrow for this square pair already exists (higher-ranked line wins)
-      if (
-        arrows.some(
-          (a) => a.startSquare === startSquare && a.endSquare === endSquare,
-        )
-      )
-        return arrows;
-      const bestLine = Object.values(engineThoughts).find(
-        (t) => t.multipv === 1,
+  const displayThoughts = useMemo(
+    () =>
+      Object.values(engineThoughts)
+        .sort((a, b) => a.multipv - b.multipv)
+        .slice(0, 3),
+    [engineThoughts],
+  );
+
+  const canNavigateCoachMove = useCallback(
+    (san: string): boolean => {
+      const target = normSan(san);
+      const legal = game.moves();
+      if (legal.some((m) => normSan(m) === target)) return true;
+      return displayThoughts.some((t) =>
+        t.moves.some((m) => normSan(m) === target),
       );
-      const bestScore = bestLine ? parseScore(bestLine.score) : 0;
-      const lineScore = parseScore(thought.score);
-      const isBlunder =
-        thought.multipv !== 1 && bestScore > 1.0 && lineScore < 0;
-      let color = "rgba(128, 128, 128, 0.4)";
-      if (isBlunder) color = "rgba(255, 80, 80, 0.7)";
-      else if (thought.multipv === 1) color = "rgba(50, 205, 50, 0.8)";
-      else if (thought.multipv === 2) color = "rgba(30, 144, 255, 0.6)";
-      else if (thought.multipv === 3) color = "rgba(255, 165, 0, 0.6)";
-      arrows.push({ startSquare, endSquare, color });
-      return arrows;
-    }, [])
-    .reverse(), [engineThoughts]);
+    },
+    [game, displayThoughts],
+  );
 
-  // Content-stable identity: engineThoughts gets a new object on every
-  // 10 Hz flush, which would otherwise churn the memoized board's options.
-  // The signature must include colors — they're score-dependent (the
-  // blunder-arrow rule flips when the best line crosses +1.0).
-  const arrowsSignature = (arrows: Arrow[]) =>
-    arrows.map((a) => `${a.startSquare}${a.endSquare}${a.color}`).join("|");
-  const stableArrowsRef = useRef<{ sig: string; arrows: Arrow[] }>({
+  const handleCoachMoveClick = useCallback(
+    (san: string) => {
+      const target = normSan(san);
+      // 1. Check if it's a move in a live engine PV (plays full sequence up to it)
+      for (const t of displayThoughts) {
+        const idx = t.moves.findIndex((m) => normSan(m) === target);
+        if (idx >= 0) {
+          playLineToMove(t.rawMoves, idx);
+          return;
+        }
+      }
+      // 2. Otherwise check if it's a direct legal move on the current board
+      const chess = new Chess(game.fen());
+      const matched = chess.moves().find((m) => normSan(m) === target);
+      if (matched) {
+        const moved = chess.move(matched);
+        if (moved) {
+          makeAMove({
+            from: moved.from,
+            to: moved.to,
+            promotion: moved.promotion,
+          });
+        }
+      }
+    },
+    [displayThoughts, game],
+  );
+
+  // Content-stable arrows so MemoChessboard never re-renders unnecessarily
+  const bestMoveArrows = useMemo(
+    () => computeBestMoveArrows(engineThoughts),
+    [engineThoughts],
+  );
+  const stableArrowsRef = useRef<{ sig: string; arrows: BoardArrow[] }>({
     sig: "",
     arrows: EMPTY_ARROWS,
   });
-  const sig = arrowsSignature(bestMoveArrows);
+  const sig = bestMoveArrows
+    .map((a) => `${a.startSquare}${a.endSquare}${a.color}`)
+    .join("|");
   if (sig !== stableArrowsRef.current.sig) {
     stableArrowsRef.current = { sig, arrows: bestMoveArrows };
   }
-  const stableBestMoveArrows = stableArrowsRef.current.arrows;
+  const stableBestMoveArrows = showArrows
+    ? stableArrowsRef.current.arrows
+    : EMPTY_ARROWS;
 
-  // Derived once per game state instead of on every engine flush render.
   const currentFen = useMemo(() => game.fen(), [game]);
   const sideToMove = useMemo(() => game.turn(), [game]);
   const isCheckmate = useMemo(() => game.isCheckmate(), [game]);
-
-  const displayThoughts = Object.values(engineThoughts)
-    .sort((a, b) => a.multipv - b.multipv)
-    .slice(0, 3);
-
-  const getLineStyle = (multipv: number | "red") => {
-    switch (multipv) {
-      case 1:
-        return {
-          bg: "#2a3b2a",
-          border: "#3c5c3c",
-          text: "#8fbc8f",
-          chipBg: "#1e2e1e",
-        };
-      case 2:
-        return {
-          bg: "#1a2b3c",
-          border: "#2c4c6c",
-          text: "#87cefa",
-          chipBg: "#111d2b",
-        };
-      case 3:
-        return {
-          bg: "#3c2a1a",
-          border: "#5c3c1a",
-          text: "#ffb067",
-          chipBg: "#2b1d11",
-        };
-      case "red":
-        return {
-          bg: "#3c1a1a",
-          border: "#5c2a2a",
-          text: "#ff6b6b",
-          chipBg: "#2b1111",
-        };
-      default:
-        return { bg: "#222", border: "#333", text: "#aaa", chipBg: "#111" };
-    }
-  };
+  const isGameOver = useMemo(() => game.isGameOver(), [game]);
+  const statusBadge = useMemo(() => getGameStatusBadge(currentFen), [currentFen]);
 
   const mainLineSanMoves = useMemo(() => {
     if (!mainLineHistory) return null;
-    // Use pre-cached SANs if available (avoids O(n²) reconstruction)
-    if (mainLineSansRef.current && mainLineSansRef.current.length === mainLineHistory.length - 1) {
+    if (
+      mainLineSansRef.current &&
+      mainLineSansRef.current.length === mainLineHistory.length - 1
+    ) {
       return mainLineSansRef.current;
     }
     return reconstructSansFromHistory(mainLineHistory);
   }, [mainLineHistory]);
 
-  const moveHighlightSquares = useMemo(() => {
-    if (currentMoveIndex === 0) return {};
-
-    const prevFen = gameHistory[currentMoveIndex - 1];
-    const san = gameSanList[currentMoveIndex - 1];
-    if (!prevFen || !san) return {};
-
-    try {
-      const g = new Chess(prevFen);
-      const move = g.move(san);
-      if (!move) return {};
-
-      let color = "rgba(255, 255, 100, 0.4)"; // default yellow
-      if (postGameReport && activeTab === "report") {
-        const { moveNumber: moveNum, side } = moveInfoAt(
-          gameHistory,
-          currentMoveIndex - 1,
-        );
-        const moment = postGameReport.criticalMoments.find(
-          (m) => m.moveNumber === moveNum && m.side === side,
-        );
-        if (moment) {
-          switch (moment.category) {
-            case "blunder":
-              color = "rgba(255, 80, 80, 0.45)";
-              break;
-            case "mistake":
-              color = "rgba(255, 165, 0, 0.4)";
-              break;
-            case "inaccuracy":
-              color = "rgba(240, 180, 50, 0.4)";
-              break;
-            case "turning_point":
-              color = "rgba(80, 180, 255, 0.4)";
-              break;
-            case "great_move":
-            case "capitalized":
-              color = "rgba(74, 222, 128, 0.45)";
-              break;
-            case "brilliant":
-              color = "rgba(251, 191, 36, 0.45)";
-              break;
-            case "trap":
-              color = "rgba(244, 114, 182, 0.4)";
-              break;
-            case "critical":
-              color = "rgba(34, 211, 238, 0.45)";
-              break;
-            case "opportunity":
-              color = "rgba(196, 181, 253, 0.4)";
-              break;
-            case "golden_opportunity":
-              color = "rgba(244, 114, 182, 0.4)";
-              break;
-          }
-        }
-      }
-
-      return {
-        [move.from]: { backgroundColor: color },
-        [move.to]: { backgroundColor: color },
-      };
-    } catch {
-      return {};
-    }
-  }, [currentMoveIndex, gameHistory, gameSanList, postGameReport, activeTab]);
-
-  const isExploringVariation = useMemo(() => {
-    if (activeTab !== "report" || mainLineHistory === null) return false;
-    // Fast path: same reference means identical content
-    if (gameHistory === mainLineHistory) return false;
-    // Length mismatch is a quick divergence check
-    if (gameHistory.length !== mainLineHistory.length) return true;
-    for (let i = 0; i < gameHistory.length; i++) {
-      if (gameHistory[i] !== mainLineHistory[i]) return true;
-    }
-    return false;
-  }, [activeTab, mainLineHistory, gameHistory]);
+  const squareStyles = useMemo(
+    () =>
+      computeSquareStyles({
+        currentMoveIndex,
+        gameHistory,
+        gameSanList,
+        postGameReport,
+        activeTab,
+        selectedSquare,
+        currentFen,
+      }),
+    [
+      currentMoveIndex,
+      gameHistory,
+      gameSanList,
+      postGameReport,
+      activeTab,
+      selectedSquare,
+      currentFen,
+    ],
+  );
 
   const navigateToMainLineMove = (historyIndex: number) => {
     if (
@@ -1215,11 +1051,11 @@ function App() {
     handlePositionChange(mainLineHistory[targetIndex]);
   };
 
-  // ── Keyboard navigation ──────────────────────────────────────
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Skip if user is typing in an input/textarea
-      const tag = (e.target as HTMLElement)?.tagName;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
 
       if (e.key === "ArrowLeft") {
@@ -1230,7 +1066,6 @@ function App() {
         moveForward();
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
-        // In report mode on main line: enter the best line variation
         if (
           postGameReport &&
           activeTab === "report" &&
@@ -1252,7 +1087,6 @@ function App() {
         }
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        // In report mode exploring a variation: return to main line
         if (isExploringVariation) {
           backToMainLine();
           return;
@@ -1263,6 +1097,12 @@ function App() {
       } else if (e.key === ".") {
         e.preventDefault();
         moveToEnd();
+      } else if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        flipBoard();
+      } else if (e.key === " " && tag !== "BUTTON" && activeTab !== "report") {
+        e.preventDefault();
+        togglePause();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1273,16 +1113,16 @@ function App() {
     postGameReport,
     activeTab,
     isExploringVariation,
+    togglePause,
   ]);
 
   const loadSavedReport = async (id: string) => {
     try {
       const saved = await invoke<SavedReport>("load_report", { id });
-      const sans = saved.gameSanList || reconstructSansFromHistory(saved.gameHistory);
+      const sans =
+        saved.gameSanList || reconstructSansFromHistory(saved.gameHistory);
       setGameHistory(saved.gameHistory);
       setGameSanList(sans);
-      // Restore the PGN result (resignations/timeouts) and player names so
-      // titles and any future regenerate keep them.
       setPgnResult(saved.pgnResult ?? undefined);
       setPgnTermination(saved.termination ?? undefined);
       setPlayerNames({
@@ -1305,7 +1145,6 @@ function App() {
     }
   };
 
-  // Regenerate a saved report with the current analysis settings.
   const regenerateReport = async (id: string) => {
     try {
       const saved = await invoke<SavedReport>("load_report", { id });
@@ -1315,9 +1154,7 @@ function App() {
           ? saved.gameSanList
           : reconstructSansFromHistory(saved.gameHistory);
       setShowSavedReportsModal(false);
-      // Prefer the persisted PGN result (records resignations/timeouts);
-      // fall back to mapping the stored win/loss/draw for older reports.
-      const pgnResult =
+      const inferredResult =
         saved.pgnResult ??
         (saved.result === "win"
           ? saved.perspective === "white"
@@ -1334,7 +1171,7 @@ function App() {
         history: saved.gameHistory,
         sanList: sans,
         perspective: saved.perspective,
-        pgnResult,
+        pgnResult: inferredResult,
         pgnTermination: saved.termination ?? undefined,
       });
     } catch (e) {
@@ -1346,12 +1183,8 @@ function App() {
     try {
       await invoke("delete_report", { id });
       setSavedReportsList((prev) => prev.filter((r) => r.id !== id));
-      if (savedReportId === id) {
-        setSavedReportId(null);
-      }
-      if (savedReportMeta?.id === id) {
-        setSavedReportMeta(null);
-      }
+      if (savedReportId === id) setSavedReportId(null);
+      if (savedReportMeta?.id === id) setSavedReportMeta(null);
     } catch (e) {
       console.error("Failed to delete report:", e);
     }
@@ -1376,27 +1209,21 @@ function App() {
     try {
       const reports = await invoke<SavedReportMeta[]>("list_reports");
       setSavedReportsList(reports);
-      setShowSavedReportsModal(true);
-    } catch (e) {
-      console.error("Failed to list reports:", e);
+    } catch {
+      setSavedReportsList([]);
     }
+    setShowSavedReportsModal(true);
   };
 
-  // Exit report mode but keep the report session in memory.
   const exitReportToGame = () => {
     setActiveTabTracked("analysis");
-    // The report page is taller than the play view — don't carry its
-    // scroll offset back, or the right column appears shifted/clipped.
     window.scrollTo(0, 0);
     if (gameHistory.length > 0) {
       handlePositionChange(gameHistory[currentMoveIndex]);
     }
   };
 
-  // Discard the report session entirely and return to the game.
   const closeReport = () => {
-    // Invalidate any in-flight analysis so its late results can't
-    // resurrect a closed report.
     reportGenRef.current++;
     setPostGameReport(null);
     setIsPostGameLoading(false);
@@ -1405,7 +1232,19 @@ function App() {
     setActiveTabTracked("analysis");
   };
 
-  // Show setup wizard on first launch
+  const handleCopyFen = () => copyToClipboard(currentFen);
+  const handleCopyPgn = () => {
+    const sans = mainLineSanMoves ?? gameSanList;
+    const startFen = (mainLineHistory ?? gameHistory)[0];
+    return copyToClipboard(
+      buildExportPgn(sans, startFen, {
+        white: playerNames.white,
+        black: playerNames.black,
+        result: pgnResult,
+      }),
+    );
+  };
+
   if (configLoaded && appConfig && !appConfig.setupComplete) {
     return (
       <SetupWizard
@@ -1417,8 +1256,6 @@ function App() {
   }
 
   const reportMode = activeTab === "report";
-  // Title: player names when known (from PGN headers or the saved report),
-  // else fall back to the opening moves.
   const reportWhite = playerNames.white ?? savedReportMeta?.whitePlayer;
   const reportBlack = playerNames.black ?? savedReportMeta?.blackPlayer;
   const reportTitle =
@@ -1430,46 +1267,65 @@ function App() {
           : "Game report");
 
   return (
-    <main className="container">
-      <header className="app-header">
-        <h1 className="app-title">Rook</h1>
-        <div className="header-actions">
-          <button
-            className="settings-button"
-            onClick={() => setShowHelpModal(true)}
-            title="Keyboard shortcuts"
-          >
-            <HelpIcon />
-          </button>
-          <button
-            className="settings-button"
-            onClick={() => setShowSettingsModal(true)}
-            title="Settings"
-          >
-            <SettingsIcon />
-          </button>
+    <main className="app-shell">
+      <AppHeader
+        engineStatus={engineStatus}
+        isEnginePaused={isPaused}
+        currentDepth={currentDepth}
+        onOpenLibrary={openSavedReportsModal}
+        onOpenHelp={() => setShowHelpModal(true)}
+        onOpenSettings={() => setShowSettingsModal(true)}
+      />
+
+      {engineStatus === "error" && !engineBannerDismissed && (
+        <div className="engine-alert-banner" role="alert">
+          <div className="engine-alert-copy">
+            <strong>Stockfish engine unavailable</strong>
+            <span>
+              {engineError ??
+                "Install Stockfish and ensure it is on PATH or set STOCKFISH_PATH."}
+            </span>
+          </div>
+          <div className="engine-alert-actions">
+            <button
+              className="action-button sri-btn"
+              onClick={restartEngine}
+            >
+              Retry
+            </button>
+            <button
+              className="header-icon-btn"
+              onClick={() => setEngineBannerDismissed(true)}
+              aria-label="Dismiss Stockfish warning"
+            >
+              ✕
+            </button>
+          </div>
         </div>
-      </header>
+      )}
 
       {reportMode ? (
         <ReportView
-          // While generating, the board follows the analysis head (engine
-          // sweep / moment being explained) instead of the navigation state.
           fen={
             isPostGameLoading &&
             analysisProgress &&
             "fen" in analysisProgress &&
             analysisProgress.fen
               ? analysisProgress.fen
-              : game.fen()
+              : currentFen
           }
           boardOrientation={boardOrientation}
           arrows={isPostGameLoading ? EMPTY_ARROWS : stableBestMoveArrows}
-          squareStyles={moveHighlightSquares}
+          squareStyles={squareStyles}
           onPieceDrop={stableOnDrop}
+          onSquareClick={stableOnSquareClick}
+          pendingPromotion={pendingPromotion}
+          onSelectPromotion={handleSelectPromotion}
+          onCancelPromotion={() => setPendingPromotion(null)}
+          statusBadge={statusBadge}
           evaluation={isPostGameLoading ? "" : evaluation}
-          sideToMove={game.turn()}
-          isCheckmate={game.isCheckmate()}
+          sideToMove={sideToMove}
+          isCheckmate={isCheckmate}
           currentMoveIndex={currentMoveIndex}
           historyLength={gameHistory.length}
           onStart={moveToStart}
@@ -1477,6 +1333,8 @@ function App() {
           onForward={moveForward}
           onEnd={moveToEnd}
           onFlip={flipBoard}
+          onCopyFen={handleCopyFen}
+          onCopyPgn={handleCopyPgn}
           title={reportTitle}
           perspective={reportPerspective}
           result={savedReportMeta?.result}
@@ -1488,9 +1346,11 @@ function App() {
           onCancelAnalysis={cancelReportGeneration}
           onOpenLibrary={openSavedReportsModal}
           isLoading={isPostGameLoading}
+          useLc0={useLc0}
           analysisProgress={analysisProgress}
           classifiedMoments={classifiedMoments}
           report={postGameReport}
+          reportEvaluations={reportEvaluations}
           reportPerspective={reportPerspective}
           mainLineHistory={mainLineHistory}
           mainLineSanMoves={mainLineSanMoves}
@@ -1506,9 +1366,16 @@ function App() {
           <BoardSection
             fen={currentFen}
             boardOrientation={boardOrientation}
-            arrows={currentMoveIndex === 0 ? EMPTY_ARROWS : stableBestMoveArrows}
-            squareStyles={moveHighlightSquares}
+            arrows={
+              currentMoveIndex === 0 ? EMPTY_ARROWS : stableBestMoveArrows
+            }
+            squareStyles={squareStyles}
             onPieceDrop={stableOnDrop}
+            onSquareClick={stableOnSquareClick}
+            pendingPromotion={pendingPromotion}
+            onSelectPromotion={handleSelectPromotion}
+            onCancelPromotion={() => setPendingPromotion(null)}
+            statusBadge={statusBadge}
             evaluation={evaluation}
             sideToMove={sideToMove}
             isCheckmate={isCheckmate}
@@ -1522,236 +1389,110 @@ function App() {
             onFlip={flipBoard}
             onImport={() => setShowImportModal(true)}
             onReset={resetBoard}
+            onCopyFen={handleCopyFen}
+            onCopyPgn={handleCopyPgn}
+            hasMoves={gameSanList.length > 0}
           />
 
           <div className="side-col">
-            {/* Reports are the app's main value — they lead the column. */}
             <div className="report-entry">
-              {postGameReport ? (
+              <div className="report-entry-row">
+                {postGameReport ? (
+                  <button
+                    className="action-button action-button-primary"
+                    onClick={() => {
+                      setActiveTabTracked("report");
+                      handlePositionChange(gameHistory[currentMoveIndex]);
+                    }}
+                  >
+                    <ReportIcon /> View Report
+                  </button>
+                ) : (
+                  <button
+                    className="action-button action-button-primary"
+                    onClick={() => {
+                      setReportPerspective(boardOrientation);
+                      setShowReportSetup(true);
+                    }}
+                    disabled={gameHistory.length <= 1 || isPostGameLoading}
+                    title={
+                      gameHistory.length <= 1
+                        ? "Play or import moves to generate a report"
+                        : "Analyze full game with Stockfish & AI Coach"
+                    }
+                  >
+                    <ReportIcon /> Generate Report
+                  </button>
+                )}
                 <button
-                  className="action-button report-entry-btn"
-                  onClick={() => {
-                    setActiveTabTracked("report");
-                    handlePositionChange(gameHistory[currentMoveIndex]);
-                  }}
+                  className="action-button"
+                  onClick={openSavedReportsModal}
                 >
-                  <ReportIcon /> View Report
+                  <LibraryIcon /> Saved Reports
                 </button>
-              ) : (
-                <button
-                  className="action-button report-entry-btn"
-                  onClick={() => {
-                    setReportPerspective(boardOrientation);
-                    setShowReportSetup(true);
-                  }}
-                  disabled={gameHistory.length <= 1 || isPostGameLoading}
-                >
-                  <ReportIcon /> Generate Report
-                </button>
-              )}
+              </div>
+
               {savedReportMeta && (
                 <div className="saved-report-notice">
-                  <span>A saved report exists for this game</span>
+                  <span>Saved report available for this game</span>
                   <button
-                    className="action-button"
+                    className="action-button saved-report-notice-btn"
                     onClick={() => loadSavedReport(savedReportMeta.id)}
-                    style={{
-                      flex: "none",
-                      padding: "6px 14px",
-                      fontSize: "0.8rem",
-                    }}
                   >
                     Load
                   </button>
                 </div>
               )}
-              <button
-                className="action-button report-entry-btn"
-                onClick={openSavedReportsModal}
-              >
-                Browse Saved Reports
-              </button>
             </div>
 
-            {/* Tab panel: Explorer (engine lines) is the default view */}
             <div className="tab-panel">
-              <div className="tab-bar">
+              <div className="tab-bar" role="tablist">
                 <button
+                  role="tab"
+                  aria-selected={activeTab === "analysis"}
                   className={`tab-button${activeTab === "analysis" ? " tab-active" : ""}`}
                   onClick={() => setActiveTabTracked("analysis")}
                 >
                   Explorer
                 </button>
                 <button
+                  role="tab"
+                  aria-selected={activeTab === "strategize"}
                   className={`tab-button${activeTab === "strategize" ? " tab-active" : ""}`}
                   onClick={() => setActiveTabTracked("strategize")}
                 >
-                  Coach
+                  AI Coach
                 </button>
               </div>
 
               <div className="tab-content">
-                {activeTab === "strategize" && (
-                  <div className="tab-pane">
-                    <button
-                      className="action-button"
-                      onClick={askCoach}
-                      disabled={isCoachLoading || !evaluation}
-                      style={{
-                        flex: "none",
-                        padding: "10px",
-                        fontSize: "0.9rem",
-                      }}
-                    >
-                      <CoachIcon />{" "}
-                      {isCoachLoading ? "Thinking..." : "Strategize"}
-                    </button>
-                    <div
-                      className={`coach-message${coachMessage ? "" : " coach-message-empty"}`}
-                    >
-                      {coachMessage ? (
-                        <ReactMarkdown>{stripLatex(coachMessage)}</ReactMarkdown>
-                      ) : isCoachLoading ? (
-                        "Coach is looking at the board..."
-                      ) : (
-                        "Click 'Strategize' to get quick insights about the current position from the AI coach."
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {activeTab === "analysis" && (
-                  <div className="tab-pane">
-                    <h3
-                      style={{
-                        marginTop: 0,
-                        marginBottom: 0,
-                        borderBottom: "1px solid #444",
-                        paddingBottom: "12px",
-                        color: "#fff",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <span>
-                        Best Lines for {game.turn() === "w" ? "White" : "Black"}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: "0.8rem",
-                          fontWeight: "normal",
-                          color: "#888",
-                          backgroundColor: "#333",
-                          padding: "4px 8px",
-                          borderRadius: "4px",
-                        }}
-                      >
-                        Stockfish
-                      </span>
-                    </h3>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "10px",
-                        flex: 1,
-                        minHeight: 0,
-                        overflow: "hidden",
-                      }}
-                    >
-                      {displayThoughts.length === 0 && (
-                        <div className="lines-empty">
-                          Analyzing current position...
-                        </div>
-                      )}
-
-                      {displayThoughts.map((thought) => {
-                        const lineScore = parseScore(thought.score);
-                        const bestLine = displayThoughts.find(
-                          (t) => t.multipv === 1,
-                        );
-                        const bestScore = bestLine
-                          ? parseScore(bestLine.score)
-                          : 0;
-                        const isBlunder =
-                          thought.multipv !== 1 &&
-                          bestScore > 1.0 &&
-                          lineScore < 0;
-                        const style = getLineStyle(
-                          isBlunder ? "red" : thought.multipv,
-                        );
-                        return (
-                          <div
-                            key={thought.multipv}
-                            style={{
-                              backgroundColor: style.bg,
-                              border: `1px solid ${style.border}`,
-                              borderRadius: "6px",
-                              padding: "8px",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: "5px",
-                              // Each line pane takes an equal, static share
-                              // of the pane height; long lines scroll
-                              // internally instead of pushing siblings
-                              // (e.g. the orange line 3) past the window.
-                              flex: "1 1 0",
-                              minHeight: 0,
-                              overflowY: "auto",
-                            }}
-                          >
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                fontSize: "0.8rem",
-                                color: style.text,
-                              }}
-                            >
-                              <span>
-                                <strong>Line #{thought.multipv}</strong>
-                              </span>
-                              <span style={{ fontWeight: "bold" }}>
-                                Eval:{" "}
-                                {thought.score.startsWith("-") ||
-                                thought.score.startsWith("M")
-                                  ? thought.score
-                                  : `+${thought.score}`}
-                              </span>
-                            </div>
-                            <div
-                              style={{
-                                display: "flex",
-                                flexWrap: "wrap",
-                                gap: "4px",
-                              }}
-                            >
-                              {thought.moves.map((san, i) => {
-                                if (!san) return null;
-                                return (
-                                  <button
-                                    key={i}
-                                    className="move-chip"
-                                    onClick={() =>
-                                      playLineToMove(thought.rawMoves, i)
-                                    }
-                                    style={{
-                                      backgroundColor: style.chipBg,
-                                      color: style.text,
-                                    }}
-                                  >
-                                    {san}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+                {activeTab === "strategize" ? (
+                  <CoachPane
+                    messages={coachMessages}
+                    isLoading={isCoachLoading}
+                    canAsk={Boolean(evaluation) || displayThoughts.length > 0}
+                    apiKeyStatus={apiKeyStatus}
+                    onAskCoach={askCoach}
+                    onClearThread={() => setCoachMessages([])}
+                    onMoveClick={handleCoachMoveClick}
+                    canNavigateMove={canNavigateCoachMove}
+                    onOpenSettings={() => setShowSettingsModal(true)}
+                  />
+                ) : (
+                  <ExplorerPane
+                    sideToMove={sideToMove}
+                    displayThoughts={displayThoughts}
+                    currentDepth={currentDepth}
+                    engineStatus={engineStatus}
+                    engineError={engineError}
+                    isPaused={isPaused}
+                    showArrows={showArrows}
+                    isGameOver={isGameOver}
+                    onTogglePause={togglePause}
+                    onToggleArrows={() => setShowArrows((v) => !v)}
+                    onPlayLineToMove={playLineToMove}
+                    onRetryEngine={restartEngine}
+                  />
                 )}
               </div>
             </div>
@@ -1762,12 +1503,10 @@ function App() {
               currentIndex={currentMoveIndex}
               onNavigate={navigateToMove}
             />
-
           </div>
         </div>
       )}
 
-      {/* Modals */}
       {showReportSetup && (
         <ReportSetupModal
           appConfig={appConfig}
@@ -1816,7 +1555,9 @@ function App() {
         />
       )}
 
-      {showHelpModal && <ShortcutsModal onClose={() => setShowHelpModal(false)} />}
+      {showHelpModal && (
+        <ShortcutsModal onClose={() => setShowHelpModal(false)} />
+      )}
     </main>
   );
 }
