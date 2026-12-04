@@ -12,18 +12,23 @@ nix develop                # Linux: REQUIRED for native GTK/WebKit deps (cargo f
 npm run tauri dev          # dev server + app window
 npm run build              # tsc + vite build (frontend gate)
 npx tsc --noEmit           # frontend type check
-cd src-tauri && cargo clippy   # backend lint — keep at ZERO warnings
+npm test                   # Vitest frontend unit tests
+cd src-tauri && cargo clippy --all-targets -- -D warnings  # backend lint — keep at ZERO warnings
+cd src-tauri && cargo test --lib                           # backend unit tests
 ```
 
-There is no test suite yet. Gates: `npx tsc --noEmit`, `npm run build`,
-`cargo clippy` clean.
+Gates: `npx tsc --noEmit`, `npm test`, `npm run build`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --lib` clean.
 
 ## Layout
 
-- `src/App.tsx` — app state + orchestration + layout. UI lives in
-  `src/components/` (BoardSection is the shared board/eval-bar/toolbar block
-  used by both the play view and `ReportView`; modals are separate files).
+- `src/App.tsx` — app orchestration & layout shell. Pure chess/board helpers live in
+  `src/chessHelpers.ts`. UI lives in `src/components/` (`AppHeader`, `BoardSection`,
+  `BoardToolbar`, `PromotionPicker`, `ExplorerPane`, `CoachPane`, `ReportView`,
+  `EvalGraph`, `AnalysisProgressCard`, `AgentThinking/`, and modals).
   Icons in `src/icons.tsx`, spring animations in `src/animate.tsx`.
+- `src/components/AgentThinking/` — zero-dependency Prism-Chrome ferrofluid thinking
+  indicators (`AgentThinkingIndicator`, `AgentThinkingIcon`) used across the report
+  pipeline stepper, AI Coach reasoning state, live Stockfish Explorer, and Lc0 setup.
 - `src/gameAnalysis.ts` — the report pipeline and critical-moment taxonomy
   (pure logic, no Tauri types leak in except `invoke`/`listen` calls).
 - `src/useLiveEngine.ts` — live engine hook (debounce, 10 Hz throttled
