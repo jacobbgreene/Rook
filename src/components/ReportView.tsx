@@ -661,8 +661,8 @@ export function ReportView(props: ReportViewProps) {
     <>
       <section className="blade-stage is-report-mode">
         <PopIn className="report-stage-bar">
-          <button className="blade-step-btn" onClick={onExitToGame}>
-            ← GAME
+          <button className="blade-step-btn report-back-btn" onClick={onExitToGame}>
+            ← Board
           </button>
           <div className="report-header-title" title={title}>
             {whitePlayer || blackPlayer ? (
@@ -701,7 +701,7 @@ export function ReportView(props: ReportViewProps) {
             disabled={isLoading}
             title="Re-run analysis with current settings"
           >
-            / REGEN
+            Regenerate
           </button>
           <button
             className="api-key-modal-close"
@@ -775,10 +775,10 @@ export function ReportView(props: ReportViewProps) {
         <div className="blade-section-divider">
           <span>
             {isLoading
-              ? "// REPORT PIPELINE"
+              ? "Analysis progress"
               : reportError
-                ? "// ANALYSIS STATUS"
-                : "// CRITICAL MOMENTS"}
+                ? "Analysis status"
+                : "Critical moments"}
           </span>
           <div className="blade-divider-line" />
         </div>
@@ -792,7 +792,7 @@ export function ReportView(props: ReportViewProps) {
           />
         ) : reportError ? (
           <div className="report-error-card" role="alert">
-            <span className="report-error-title">// ANALYSIS FAILED</span>
+            <span className="report-error-title">Analysis failed</span>
             <p className="report-error-message">{reportError}</p>
             <div className="report-error-actions">
               <button
@@ -863,7 +863,7 @@ export function ReportView(props: ReportViewProps) {
                     onClick={() => setSummaryCollapsed((c) => !c)}
                     aria-expanded={!summaryCollapsed}
                   >
-                    <span>// Coach Summary</span>
+                    <span>Coach summary</span>
                     <span
                       className={`summary-chevron${summaryCollapsed ? " is-collapsed" : ""}`}
                     >

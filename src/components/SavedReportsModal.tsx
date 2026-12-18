@@ -1,6 +1,7 @@
 // Saved reports library: search, sort, load, and per-item actions menu.
 import { useMemo, useState } from "react";
 import type { SavedReportMeta } from "../gameAnalysis";
+import { formatReportTitle } from "../utils";
 import { DotsIcon } from "../icons";
 import { PopIn } from "../animate";
 import { Dropdown } from "./Dropdown";
@@ -36,7 +37,14 @@ export function SavedReportsModal({
     const q = search.trim().toLowerCase();
     const filtered = q
       ? reports.filter((r) =>
-          [r.name, r.openingMoves, r.perspective, r.result]
+          [
+            r.name,
+            r.whitePlayer,
+            r.blackPlayer,
+            r.openingMoves,
+            r.perspective,
+            r.result,
+          ]
             .filter(Boolean)
             .join(" ")
             .toLowerCase()
@@ -106,7 +114,7 @@ export function SavedReportsModal({
           <div className="saved-reports-controls">
             <input
               type="text"
-              placeholder="Search by name, opening, result..."
+              placeholder="Search by name, player, opening, result..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="saved-reports-search"
@@ -153,14 +161,15 @@ export function SavedReportsModal({
                   ) : (
                     <div
                       className="saved-report-title"
-                      title={report.name || report.openingMoves}
+                      title={formatReportTitle(report)}
                     >
-                      {report.name || report.openingMoves || "No moves"}
-                      {report.name && report.openingMoves && (
-                        <span className="saved-report-subtitle">
-                          {report.openingMoves}
-                        </span>
-                      )}
+                      {formatReportTitle(report)}
+                      {(report.name || report.whitePlayer || report.blackPlayer) &&
+                        report.openingMoves && (
+                          <span className="saved-report-subtitle">
+                            {report.openingMoves}
+                          </span>
+                        )}
                     </div>
                   )}
                   <div className="saved-report-meta">

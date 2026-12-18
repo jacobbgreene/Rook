@@ -180,3 +180,49 @@ export const ChevronDownIcon = () => (
     <polyline points="6 9 12 15 18 9" />
   </svg>
 );
+
+export const BoardIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" {...iconProps}>
+    <rect x="3" y="3" width="18" height="18" rx="1" />
+    <line x1="12" y1="3" x2="12" y2="21" />
+    <line x1="3" y1="12" x2="21" y2="12" />
+    <rect x="3" y="3" width="9" height="9" fill="currentColor" stroke="none" opacity="0.28" />
+    <rect x="12" y="12" width="9" height="9" fill="currentColor" stroke="none" opacity="0.28" />
+  </svg>
+);
+
+export const EngineIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" {...iconProps}>
+    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+  </svg>
+);
+
+export const PlusIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" {...iconProps}>
+    <line x1="12" y1="5" x2="12" y2="19" />
+    <line x1="5" y1="12" x2="19" y2="12" />
+  </svg>
+);
+
+export const SidebarCollapseIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" {...iconProps}>
+    <rect x="3" y="3" width="18" height="18" rx="1" />
+    <line x1="9" y1="3" x2="9" y2="21" />
+    <polyline points="15 9 12 12 15 15" />
+  </svg>
+);
+
+export const SidebarExpandIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" {...iconProps}>
+    <rect x="3" y="3" width="18" height="18" rx="1" />
+    <line x1="9" y1="3" x2="9" y2="21" />
+    <polyline points="13 9 16 12 13 15" />
+  </svg>
+);
+
+export const SearchIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" {...iconProps}>
+    <circle cx="11" cy="11" r="7" />
+    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+  </svg>
+);

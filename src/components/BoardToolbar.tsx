@@ -1,11 +1,13 @@
-// Obsidian Blade board toolbar: chamfered navigation blades on the left,
-// slashed monospace instrument actions on the right.
+// Board toolbar: clean move-navigation steppers on the left,
+// board orientation & copy controls on the right.
 import { useState } from "react";
 import {
   SkipBackIcon,
   BackIcon,
   ForwardIcon,
   SkipForwardIcon,
+  FlipIcon,
+  CopyIcon,
   CheckIcon,
 } from "../icons";
 
@@ -17,9 +19,6 @@ interface BoardToolbarProps {
   onForward: () => void;
   onEnd: () => void;
   onFlip: () => void;
-  /** Optional — omit in contexts where they don't apply (e.g. report mode). */
-  onReset?: () => void;
-  onImport?: () => void;
   onCopyFen?: () => Promise<boolean> | boolean;
   onCopyPgn?: () => Promise<boolean> | boolean;
   hasMoves?: boolean;
@@ -33,8 +32,6 @@ export function BoardToolbar({
   onForward,
   onEnd,
   onFlip,
-  onReset,
-  onImport,
   onCopyFen,
   onCopyPgn,
   hasMoves = false,
@@ -53,7 +50,7 @@ export function BoardToolbar({
 
   return (
     <div className="board-toolbar">
-      <div className="toolbar-cluster">
+      <div className="toolbar-cluster toolbar-stepper-group">
         <button
           className="blade-step-btn"
           onClick={onStart}
@@ -71,7 +68,6 @@ export function BoardToolbar({
           aria-label="Previous move"
         >
           <BackIcon />
-          <span>PREV</span>
         </button>
         <button
           className="blade-step-btn"
@@ -80,7 +76,6 @@ export function BoardToolbar({
           title="Next move (→)"
           aria-label="Next move"
         >
-          <span>NEXT</span>
           <ForwardIcon />
         </button>
         <button
@@ -101,7 +96,8 @@ export function BoardToolbar({
           title="Flip board (f)"
           aria-label="Flip board"
         >
-          / FLIP
+          <FlipIcon />
+          <span>Flip</span>
         </button>
         {onCopyFen && (
           <button
@@ -111,11 +107,14 @@ export function BoardToolbar({
           >
             {copied === "fen" ? (
               <>
-                <span>/ COPIED</span>
                 <CheckIcon />
+                <span>Copied</span>
               </>
             ) : (
-              <span>/ FEN</span>
+              <>
+                <CopyIcon />
+                <span>FEN</span>
+              </>
             )}
           </button>
         )}
@@ -128,32 +127,15 @@ export function BoardToolbar({
           >
             {copied === "pgn" ? (
               <>
-                <span>/ COPIED</span>
                 <CheckIcon />
+                <span>Copied</span>
               </>
             ) : (
-              <span>/ PGN</span>
+              <>
+                <CopyIcon />
+                <span>PGN</span>
+              </>
             )}
-          </button>
-        )}
-        {onImport && (
-          <button
-            className="blade-slash-btn"
-            onClick={onImport}
-            title="Import FEN or PGN"
-            aria-label="Import FEN or PGN"
-          >
-            / IMPORT
-          </button>
-        )}
-        {onReset && (
-          <button
-            className="blade-slash-btn"
-            onClick={onReset}
-            title="Reset board"
-            aria-label="Reset board"
-          >
-            / RESET
           </button>
         )}
       </div>

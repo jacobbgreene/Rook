@@ -11,6 +11,7 @@ import {
   parseScore,
   reconstructSansFromHistory,
 } from "../chessHelpers";
+import { formatReportTitle } from "../utils";
 
 describe("chessHelpers", () => {
   it("builds PGN from standard start and custom black-to-move FEN", () => {
@@ -149,5 +150,28 @@ describe("chessHelpers", () => {
     expect(styles.e2?.backgroundColor).toBeDefined();
     expect(styles.e3?.backgroundImage).toContain("radial-gradient");
     expect(styles.e4?.backgroundImage).toContain("radial-gradient");
+  });
+
+  it("formats report titles from custom name, player names, or opening moves", () => {
+    expect(
+      formatReportTitle({
+        name: "Club Championship Rd 3",
+        whitePlayer: "Alice",
+        blackPlayer: "Bob",
+        openingMoves: "1. e4 c5",
+      }),
+    ).toBe("Club Championship Rd 3");
+    expect(
+      formatReportTitle({
+        whitePlayer: "Alice",
+        blackPlayer: "Bob",
+        openingMoves: "1. e4 c5",
+      }),
+    ).toBe("Alice – Bob");
+    expect(formatReportTitle({ whitePlayer: "Alice" })).toBe("Alice – Black");
+    expect(formatReportTitle({ openingMoves: "1. d4 d5 2. c4" })).toBe(
+      "1. d4 d5 2. c4",
+    );
+    expect(formatReportTitle({})).toBe("Untitled game");
   });
 });

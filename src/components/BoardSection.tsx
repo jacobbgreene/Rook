@@ -43,8 +43,6 @@ interface BoardSectionProps {
   onForward: () => void;
   onEnd: () => void;
   onFlip: () => void;
-  onImport?: () => void;
-  onReset?: () => void;
   onCopyFen?: () => Promise<boolean> | boolean;
   onCopyPgn?: () => Promise<boolean> | boolean;
   hasMoves?: boolean;
@@ -74,8 +72,6 @@ export function BoardSection({
   onForward,
   onEnd,
   onFlip,
-  onImport,
-  onReset,
   onCopyFen,
   onCopyPgn,
   hasMoves,
@@ -91,20 +87,20 @@ export function BoardSection({
       boardOrientation,
       animationDurationInMs: 120,
       squareStyles,
-      darkSquareStyle: { backgroundColor: "#565d6e" },
-      lightSquareStyle: { backgroundColor: "#cfd4de" },
+      darkSquareStyle: { backgroundColor: "#72829d" },
+      lightSquareStyle: { backgroundColor: "#dfe4ee" },
       darkSquareNotationStyle: {
-        color: "rgba(241, 242, 246, 0.52)",
+        color: "rgba(236, 240, 248, 0.72)",
         fontSize: "10.5px",
         fontWeight: 600,
       },
       lightSquareNotationStyle: {
-        color: "rgba(10, 11, 16, 0.52)",
+        color: "rgba(34, 42, 58, 0.58)",
         fontSize: "10.5px",
         fontWeight: 600,
       },
       dropSquareStyle: {
-        boxShadow: "inset 0 0 0 2px rgba(180, 214, 255, 0.85)",
+        boxShadow: "inset 0 0 0 2px rgba(196, 181, 253, 0.85)",
       },
     }),
     [fen, onPieceDrop, onSquareClick, arrows, boardOrientation, squareStyles],
@@ -151,8 +147,6 @@ export function BoardSection({
         onForward={onForward}
         onEnd={onEnd}
         onFlip={onFlip}
-        onImport={onImport}
-        onReset={onReset}
         onCopyFen={onCopyFen}
         onCopyPgn={onCopyPgn}
         hasMoves={hasMoves}

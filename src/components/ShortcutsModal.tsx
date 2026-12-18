@@ -10,6 +10,7 @@ const SHORTCUTS: [string, string][] = [
   ["↑", "Return to main line (report, in variation)"],
   ["f", "Flip board orientation"],
   ["Space", "Pause / resume live Stockfish analysis"],
+  ["Ctrl+B", "Collapse / expand navigation sidebar"],
 ];
 
 export function ShortcutsModal({ onClose }: { onClose: () => void }) {

@@ -47,30 +47,30 @@ export function ExplorerPane({
     (isActivelySearching || displayThoughts.length === 0);
 
   const focalTitle = !isDesktopRuntime
-    ? "BROWSER PREVIEW"
+    ? "Browser preview"
     : engineStatus === "error"
-      ? "STOCKFISH OFFLINE"
+      ? "Stockfish offline"
       : isGameOver
-        ? "POSITION TERMINAL"
+        ? "Game over"
         : isPaused
-          ? "ENGINE PAUSED"
+          ? "Engine paused"
           : isActivelySearching
-            ? "SOLVING POSITION"
+            ? "Analyzing"
             : displayThoughts.length > 0
-              ? "ENGINE LOCKED"
-              : "ANALYZING POSITION";
+              ? "Stockfish ready"
+              : "Analyzing";
 
   const focalSub = !isDesktopRuntime
-    ? "TAURI DESKTOP APP REQUIRED"
+    ? "Desktop app required"
     : engineStatus === "error"
-      ? "CHECK BINARY OR PATH"
+      ? "Check Stockfish path"
       : isGameOver
-        ? "STEP BACK TO INSPECT"
+        ? "Step back to inspect"
         : isPaused
-          ? "PRESS SPACE TO RESUME"
+          ? "Press Space to resume"
           : currentDepth > 0
-            ? `DEPTH d${currentDepth} · MULTIPV ${Math.max(1, displayThoughts.length)}`
-            : "STOCKFISH · LIVE TELEMETRY";
+            ? `Depth ${currentDepth} · ${Math.max(1, displayThoughts.length)} lines`
+            : "Live evaluation";
 
   return (
     <div className="explorer-pane">
@@ -100,7 +100,7 @@ export function ExplorerPane({
               aria-pressed={showArrows}
             >
               <ArrowOverlayIcon />
-              <span>VEC</span>
+              <span>Arrows</span>
             </button>
             <button
               className={`explorer-toggle-btn${isPaused ? " is-active" : ""}`}
@@ -110,7 +110,7 @@ export function ExplorerPane({
               aria-pressed={isPaused}
             >
               {isPaused ? <PlayIcon /> : <PauseIcon />}
-              <span>{isPaused ? "RUN" : "HOLD"}</span>
+              <span>{isPaused ? "Resume" : "Pause"}</span>
             </button>
           </div>
         </div>
@@ -118,7 +118,7 @@ export function ExplorerPane({
 
       <div className="blade-section-divider">
         <span>
-          // ENGINE STREAM · {sideToMove === "w" ? "WHITE" : "BLACK"}
+          Engine lines · {sideToMove === "w" ? "White to move" : "Black to move"}
         </span>
         <div className="blade-divider-line" />
       </div>
@@ -127,7 +127,7 @@ export function ExplorerPane({
         {engineStatus === "error" ? (
           <div className="explorer-empty">
             <div>
-              <strong>STOCKFISH NOT FOUND</strong>
+              <strong>Stockfish not found</strong>
               <p style={{ margin: "6px 0 0", fontSize: "0.8rem" }}>
                 {engineError ??
                   "Install Stockfish or set STOCKFISH_PATH to enable live evaluation."}
@@ -142,12 +142,12 @@ export function ExplorerPane({
           </div>
         ) : isGameOver ? (
           <div className="explorer-empty">
-            Game over — step back through the move tape to inspect earlier positions.
+            Game over — step back through the move list to inspect earlier positions.
           </div>
         ) : displayThoughts.length === 0 ? (
           !isDesktopRuntime ? (
             <div className="explorer-waiting-panel">
-              <span className="explorer-waiting-tag">// DESKTOP BACKEND NOT CONNECTED</span>
+              <span className="explorer-waiting-tag">Desktop backend not connected</span>
               <p className="explorer-waiting-copy">
                 You&apos;re viewing the Vite web preview. Launch the Tauri desktop app
                 with <code>npm run tauri dev</code> to run live Stockfish lines, AI Coach,
@@ -156,17 +156,17 @@ export function ExplorerPane({
             </div>
           ) : isPaused ? (
             <div className="explorer-waiting-panel">
-              <span className="explorer-waiting-tag">// STREAM SUSPENDED</span>
+              <span className="explorer-waiting-tag">Analysis paused</span>
               <p className="explorer-waiting-copy">
-                Live analysis is paused. Press Space or click RUN to resume
+                Live analysis is paused. Press Space or click Resume to continue
                 Stockfish evaluation.
               </p>
             </div>
           ) : (
             <div className="explorer-waiting-panel">
-              <span className="explorer-waiting-tag">// AWAITING ENGINE STREAM</span>
+              <span className="explorer-waiting-tag">Evaluating position</span>
               <p className="explorer-waiting-copy">
-                Evaluating top candidate continuations. Make a move on the board
+                Computing top candidate continuations. Make a move on the board
                 or import a PGN/FEN to inspect variations.
               </p>
             </div>
@@ -187,7 +187,7 @@ export function ExplorerPane({
               >
                 <div className="engine-line-meta">
                   <span className="engine-line-rank">
-                    LINE 0{thought.multipv}
+                    #{thought.multipv}
                   </span>
                   <span className="engine-line-eval">
                     {thought.score.startsWith("-") ||

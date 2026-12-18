@@ -237,8 +237,8 @@ export function computeSquareStyles(params: {
         const g = new Chess(prevFen);
         const move = g.move(san);
         if (move) {
-          let bg = "rgba(165, 209, 255, 0.22)";
-          let frame = "inset 0 0 0 1.5px rgba(180, 214, 255, 0.72)";
+          let bg = "rgba(147, 197, 253, 0.34)";
+          let frame = "inset 0 0 0 1.5px rgba(196, 181, 253, 0.55)";
           if (postGameReport && activeTab === "report") {
             const { moveNumber: moveNum, side } = moveInfoAt(
               gameHistory,

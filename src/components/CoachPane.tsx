@@ -35,9 +35,9 @@ interface CoachPaneProps {
 }
 
 const QUICK_PROMPTS: { tag: string; prompt: string }[] = [
-  { tag: "/ BEST PLAN", prompt: "What's my best plan here?" },
-  { tag: "/ THREATS", prompt: "What is my opponent threatening?" },
-  { tag: "/ TOP MOVE", prompt: "Why is the top engine move best?" },
+  { tag: "Best plan", prompt: "What's my best plan here?" },
+  { tag: "Opponent threats", prompt: "What is my opponent threatening?" },
+  { tag: "Why top move?", prompt: "Why is the top engine move best?" },
 ];
 
 function providerHasKey(
@@ -119,8 +119,8 @@ export function CoachPane({
             <div className="blade-focal-copy">
               <span className="blade-focal-title">
                 {isLoading
-                  ? `REASONING · ${elapsed.toFixed(1)}S`
-                  : "AI COACH CONSOLE"}
+                  ? `Thinking · ${elapsed.toFixed(1)}s`
+                  : "AI Coach"}
               </span>
               {selectedModel && !hasKey ? (
                 <button
@@ -128,7 +128,7 @@ export function CoachPane({
                   onClick={onOpenSettings}
                   title={`Add a ${PROVIDER_LABELS[selectedModel.provider]} API key in Settings`}
                 >
-                  {modelLabel} · ADD KEY
+                  {modelLabel} · Add key
                 </button>
               ) : (
                 <span
@@ -148,7 +148,7 @@ export function CoachPane({
                 onClick={onClearThread}
                 title="Clear coach thread for this position"
               >
-                / CLR
+                Clear
               </button>
             )}
             <button
@@ -157,14 +157,14 @@ export function CoachPane({
               disabled={isLoading || !canAsk}
             >
               <CoachIcon />
-              <span>{isLoading ? "THINKING" : "STRATEGIZE"}</span>
+              <span>{isLoading ? "Thinking…" : "Strategize"}</span>
             </button>
           </div>
         </div>
       </div>
 
       <div className="blade-section-divider">
-        <span>// COACH BRIEFING</span>
+        <span>Coach notes</span>
         <div className="blade-divider-line" />
       </div>
 
@@ -260,10 +260,10 @@ export function CoachPane({
           }}
           placeholder={
             !isDesktopRuntime
-              ? "// launch `npm run tauri dev` for ai coach..."
+              ? "Launch desktop app for AI Coach…"
               : canAsk
-                ? "// ask coach about this position..."
-                : "// waiting for stockfish evaluation..."
+                ? "Ask Coach about this position…"
+                : "Waiting for Stockfish evaluation…"
           }
         />
         <button

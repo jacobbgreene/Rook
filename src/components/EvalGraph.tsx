@@ -183,7 +183,7 @@ export function EvalGraph({
         </defs>
 
         {/* Background bands */}
-        <rect x="0" y="0" width={WIDTH} height={HEIGHT} fill="#0a0b10" rx="0" />
+        <rect x="0" y="0" width={WIDTH} height={HEIGHT} fill="#101216" rx="6" />
 
         {/* Subtle reference lines */}
         <line

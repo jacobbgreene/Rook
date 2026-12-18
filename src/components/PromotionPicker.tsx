@@ -28,7 +28,7 @@ export function PromotionPicker({ side, onSelect, onCancel }: PromotionPickerPro
     >
       <div className="promotion-frame" onClick={(e) => e.stopPropagation()}>
         <PopIn className="promotion-card">
-          <div className="promotion-title">// Promote pawn</div>
+          <div className="promotion-title">Promote pawn</div>
           <div className="promotion-choices">
             {CHOICES.map((c) => {
               const code = `${side}${c.suffix}` as PieceCode;

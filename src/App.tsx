@@ -29,8 +29,8 @@ import {
 import { useLiveEngine, type EngineThought } from "./useLiveEngine";
 import { isTauriRuntime } from "./utils";
 import { SetupWizard } from "./SetupWizard";
-import { LibraryIcon, ReportIcon } from "./icons";
-import { AppSpine } from "./components/AppSpine";
+import { CoachIcon, EngineIcon } from "./icons";
+import { AppSidebar } from "./components/AppSidebar";
 import { BoardSection } from "./components/BoardSection";
 import { ExplorerPane } from "./components/ExplorerPane";
 import { CoachPane, type CoachMessage } from "./components/CoachPane";
@@ -99,6 +99,24 @@ function App() {
   const [activeTab, setActiveTab] = useState<
     "strategize" | "analysis" | "report"
   >("analysis");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("rook:sidebar-collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("rook:sidebar-collapsed", String(next));
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  }, []);
 
   // Modal visibility
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -144,6 +162,7 @@ function App() {
   const mainLineSansRef = useRef<string[] | null>(null);
   const mainLineIndexRef = useRef<Map<string, number> | null>(null);
   const activeTabRef = useRef<string>("analysis");
+  const lastInspectorTabRef = useRef<"analysis" | "strategize">("analysis");
   const variationEvalsRef = useRef(
     new Map<string, { score: string; thoughts: Record<number, EngineThought> }>(),
   );
@@ -173,6 +192,9 @@ function App() {
   };
 
   const setActiveTabTracked = (v: "strategize" | "analysis" | "report") => {
+    if (v === "analysis" || v === "strategize") {
+      lastInspectorTabRef.current = v;
+    }
     activeTabRef.current = v;
     setActiveTab(v);
   };
@@ -260,8 +282,18 @@ function App() {
     }).catch(() => {});
   };
 
+  const refreshSavedReports = useCallback(async () => {
+    try {
+      const reports = await invoke<SavedReportMeta[]>("list_reports");
+      setSavedReportsList(reports);
+    } catch {
+      setSavedReportsList([]);
+    }
+  }, []);
+
   useEffect(() => {
     loadApiKeys();
+    refreshSavedReports();
     invoke<AppConfig>("get_app_config")
       .then((config) => {
         setAppConfig(config);
@@ -273,7 +305,7 @@ function App() {
         setIncludeOpportunities(config.includeOpportunities ?? false);
       })
       .catch(() => setConfigLoaded(true));
-  }, []);
+  }, [refreshSavedReports]);
 
   // Re-open the Stockfish banner if a fresh engine error occurs
   useEffect(() => {
@@ -545,6 +577,7 @@ function App() {
           whitePlayer: playerNames.white ?? null,
           blackPlayer: playerNames.black ?? null,
         });
+        void refreshSavedReports();
       } catch (saveErr) {
         console.warn("Failed to persist report to disk:", saveErr);
       }
@@ -1135,6 +1168,9 @@ function App() {
       } else if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         flipBoard();
+      } else if ((e.key === "b" || e.key === "B") && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        toggleSidebar();
       } else if (e.key === " " && tag !== "BUTTON" && activeTab !== "report") {
         e.preventDefault();
         togglePause();
@@ -1149,6 +1185,7 @@ function App() {
     activeTab,
     isExploringVariation,
     togglePause,
+    toggleSidebar,
     pendingPromotion,
     showReportSetup,
     showSettingsModal,
@@ -1248,17 +1285,12 @@ function App() {
   };
 
   const openSavedReportsModal = async () => {
-    try {
-      const reports = await invoke<SavedReportMeta[]>("list_reports");
-      setSavedReportsList(reports);
-    } catch {
-      setSavedReportsList([]);
-    }
+    await refreshSavedReports();
     setShowSavedReportsModal(true);
   };
 
   const exitReportToGame = () => {
-    setActiveTabTracked("analysis");
+    setActiveTabTracked(lastInspectorTabRef.current);
     window.scrollTo(0, 0);
     if (gameHistory.length > 0) {
       handlePositionChange(gameHistory[currentMoveIndex]);
@@ -1272,7 +1304,7 @@ function App() {
     setIsPostGameLoading(false);
     setMainLineHistoryTracked(null);
     setReportEvaluations(null);
-    setActiveTabTracked("analysis");
+    setActiveTabTracked(lastInspectorTabRef.current);
   };
 
   const handleCopyFen = () => copyToClipboard(currentFen);
@@ -1335,7 +1367,7 @@ function App() {
         };
       }
     }
-    return { label: "EVEN", isNegative: false };
+    return { label: "0.00", isNegative: false };
   })();
 
   const MAX_SCRUB_SEGMENTS = 18;
@@ -1351,24 +1383,40 @@ function App() {
   for (let i = scrubStart; i < scrubEnd; i++) scrubIndices.push(i);
 
   return (
-    <main className="blade-shell">
-      <AppSpine
-        activeTab={activeTab}
+    <main
+      className={`blade-shell${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}
+    >
+      <AppSidebar
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebar}
+        isReportMode={reportMode}
         hasReport={Boolean(postGameReport)}
+        isReportLoading={isPostGameLoading}
         canGenerateReport={gameHistory.length > 1 && !isPostGameLoading}
+        moveCount={gameSanList.length}
+        activeReportId={savedReportId}
+        savedReports={savedReportsList}
         engineStatus={engineStatus}
         isEnginePaused={isPaused}
+        isDesktopRuntime={isTauriRuntime()}
         currentDepth={currentDepth}
-        onSelectTab={(tab) => {
-          setActiveTabTracked(tab);
-          if (tab === "report" && gameHistory.length > 0) {
-            handlePositionChange(gameHistory[currentMoveIndex]);
+        onSelectBoard={() => {
+          if (reportMode) exitReportToGame();
+        }}
+        onSelectReport={() => {
+          if (postGameReport || isPostGameLoading || reportMode) {
+            setActiveTabTracked("report");
+            if (gameHistory.length > 0 && !isPostGameLoading) {
+              handlePositionChange(gameHistory[currentMoveIndex]);
+            }
+          } else {
+            setReportPerspective(boardOrientation);
+            setShowReportSetup(true);
           }
         }}
-        onOpenReportAction={() => {
-          setReportPerspective(boardOrientation);
-          setShowReportSetup(true);
-        }}
+        onNewGame={() => void resetBoard()}
+        onOpenImport={() => setShowImportModal(true)}
+        onLoadReport={loadSavedReport}
         onOpenLibrary={openSavedReportsModal}
         onOpenHelp={() => setShowHelpModal(true)}
         onOpenSettings={() => setShowSettingsModal(true)}
@@ -1469,7 +1517,7 @@ function App() {
                   {stageEval.label}
                 </span>
                 <span className="telemetry-caption">
-                  <strong>{sideToMove === "w" ? "WHITE" : "BLACK"}</strong> TO MOVE
+                  <strong>{sideToMove === "w" ? "White" : "Black"}</strong> to move
                   {currentMoveIndex > 0 && gameSanList[currentMoveIndex - 1] ? (
                     <>
                       {" · "}
@@ -1501,7 +1549,7 @@ function App() {
                     />
                   ))
                 ) : (
-                  <span className="telemetry-caption">PLY 00 // START</span>
+                  <span className="telemetry-caption">Starting position</span>
                 )}
               </div>
             </div>
@@ -1530,8 +1578,6 @@ function App() {
               onForward={moveForward}
               onEnd={moveToEnd}
               onFlip={flipBoard}
-              onImport={() => setShowImportModal(true)}
-              onReset={resetBoard}
               onCopyFen={handleCopyFen}
               onCopyPgn={handleCopyPgn}
               hasMoves={gameSanList.length > 0}
@@ -1539,6 +1585,37 @@ function App() {
           </section>
 
           <aside className="blade-dock">
+            <div
+              className="dock-mode-tabs"
+              role="tablist"
+              aria-label="Analysis inspector"
+            >
+              <button
+                role="tab"
+                aria-selected={activeTab === "analysis"}
+                className={`dock-mode-tab${activeTab === "analysis" ? " is-active" : ""}`}
+                onClick={() => setActiveTabTracked("analysis")}
+              >
+                <EngineIcon />
+                <span>Stockfish</span>
+              </button>
+              <button
+                role="tab"
+                aria-selected={activeTab === "strategize"}
+                className={`dock-mode-tab${activeTab === "strategize" ? " is-active" : ""}`}
+                onClick={() => setActiveTabTracked("strategize")}
+              >
+                <CoachIcon />
+                <span>AI Coach</span>
+                {(isCoachLoading || coachMessages.length > 0) && (
+                  <span
+                    className={`dock-tab-dot${isCoachLoading ? " is-pulsing" : ""}`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </div>
+
             <div className="dock-main">
               {activeTab === "strategize" ? (
                 <CoachPane
@@ -1575,8 +1652,7 @@ function App() {
             <div className="dock-footer">
               <div className="blade-section-divider">
                 <span>
-                  // MOVE TAPE · {gameSanList.length}{" "}
-                  {gameSanList.length === 1 ? "PLY" : "PLIES"}
+                  Moves{gameSanList.length > 0 ? ` · ${gameSanList.length} ${gameSanList.length === 1 ? "ply" : "plies"}` : ""}
                 </span>
                 <div className="blade-divider-line" />
               </div>
@@ -1588,53 +1664,17 @@ function App() {
                 onNavigate={navigateToMove}
               />
 
-              {savedReportMeta && (
+              {savedReportMeta && !postGameReport && (
                 <div className="saved-report-notice">
-                  <span>Saved report detected</span>
+                  <span>Saved report available</span>
                   <button
                     className="action-button sri-btn"
                     onClick={() => loadSavedReport(savedReportMeta.id)}
                   >
-                    Load
+                    Open
                   </button>
                 </div>
               )}
-
-              <div className="dock-cta-row">
-                {postGameReport ? (
-                  <button
-                    className="action-button action-button-primary"
-                    onClick={() => {
-                      setActiveTabTracked("report");
-                      handlePositionChange(gameHistory[currentMoveIndex]);
-                    }}
-                  >
-                    <ReportIcon /> View Report
-                  </button>
-                ) : (
-                  <button
-                    className="action-button action-button-primary"
-                    onClick={() => {
-                      setReportPerspective(boardOrientation);
-                      setShowReportSetup(true);
-                    }}
-                    disabled={gameHistory.length <= 1 || isPostGameLoading}
-                    title={
-                      gameHistory.length <= 1
-                        ? "Play or import moves to generate a report"
-                        : "Analyze full game with Stockfish & AI Coach"
-                    }
-                  >
-                    <ReportIcon /> Generate Report
-                  </button>
-                )}
-                <button
-                  className="action-button"
-                  onClick={openSavedReportsModal}
-                >
-                  <LibraryIcon /> Saved
-                </button>
-              </div>
             </div>
           </aside>
         </>
